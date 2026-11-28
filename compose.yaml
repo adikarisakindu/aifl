@@ -1,0 +1,38 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_USER: ${DB_APP_USER}
+      MYSQL_PASSWORD: ${DB_APP_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - aifl_mysql_data:/var/lib/mysql
+      - ./db:/opt/aifl/db:ro
+      - ./db/coursework.sql:/docker-entrypoint-initdb.d/01-coursework.sql:ro
+      - ./db/demo_data.sql:/docker-entrypoint-initdb.d/02-demo_data.sql:ro
+  web:
+    build: .
+    environment:
+      APP_ENV: ${APP_ENV}
+      DEMO_MODE: ${DEMO_MODE}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME}
+      DB_APP_USER: ${DB_APP_USER}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+    ports:
+      - "127.0.0.1:${APP_PORT}:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/var/www/html
+volumes:
+  aifl_mysql_data:
+    name: aifl_mysql_data

@@ -1,0 +1,30 @@
+/* ==========================================================================
+   AIFL — Profile module refinements
+   Base profile layout lives in app.css; this module only adds spacing that is
+   specific to the profile editor and public talent profile.
+   ========================================================================== */
+
+.profile-layout > .panel { padding: clamp(20px, 3vw, 28px); }
+
+.profile-layout > section > .panel + .profile-section { margin-top: var(--space-6); }
+
+.profile-sidebar .badge { margin-top: var(--space-2); }
+
+.profile-sidebar > p:last-of-type { margin-bottom: var(--space-2); }
+
+.profile-sidebar .btn,
+.profile-sidebar .button { width: 100%; margin-top: var(--space-2); }
+
+.profile-section .badge { margin: 0 4px 4px 0; }
+
+.profile-section ul { padding-left: 18px; color: var(--muted); }
+
+.profile-section li { margin-bottom: 6px; }
+
+.profile-form-grid textarea { min-height: 104px; }
+
+.profile-form-grid .profile-section { margin-top: var(--space-4); padding-top: var(--space-4); }
+
+@media (max-width: 1100px) {
+  .profile-sidebar { top: auto; }
+}
