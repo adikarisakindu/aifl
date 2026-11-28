@@ -202,22 +202,19 @@ Assert-Case -Name 'guest-unknown'     -Role 'anon' -Session $anon -Path '/no-suc
 
 # --- CSRF contract ---------------------------------------------------------
 # Submitting a valid-looking login with a forged token must not authenticate and
-# must not write anything, so this stays a read-only check. The current
-# implementation returns 500, not 403: verify_csrf() sets 403 and then throws,
-# and the router's catch (Throwable) overwrites it with 500. The expectation below
-# records the observed behaviour on purpose. If the status is ever corrected to
-# 403, update this assertion deliberately instead of letting it drift.
+# must not write anything, so this stays a read-only check. verify_csrf() throws
+# CsrfException and the router's typed catch answers 403 with the rejection page.
 Write-Output ''
 Write-Output 'CSRF contract'
 
 $script:Checks++
 $forged = Invoke-Http -Session $anon -Method POST -Url "$BaseUrl/login" -Body @{ csrf = 'forged-token'; email = 'demo.client@example.test'; password = 'DemoPass123!' }
-if ($forged.Status -eq 500 -and $forged.Body -like '*Something went wrong*') {
-    Write-Output '  PASS  [csrf      ] forged token -> 500 (known issue, recorded separately)'
+if ($forged.Status -eq 403 -and $forged.Body -like '*Invalid form token*') {
+    Write-Output '  PASS  [csrf      ] forged token -> 403 rejection page'
 }
 else {
-    Write-Output "  FAIL  [csrf      ] forged token -> status $($forged.Status), expected 500"
-    $script:Failures += "forged CSRF status $($forged.Status), expected 500"
+    Write-Output "  FAIL  [csrf      ] forged token -> status $($forged.Status), expected 403"
+    $script:Failures += "forged CSRF status $($forged.Status), expected 403"
 }
 
 $script:Checks++
@@ -231,8 +228,8 @@ else {
 }
 
 # --- Client ----------------------------------------------------------------
-Assert-Case -Name 'client-dashboard'  -Role 'client' -Session $client -Path '/dashboard'      -ExpectedStatus 200 -Contains 'Manage your hiring'
-Assert-Case -Name 'client-projects'   -Role 'client' -Session $client -Path '/my/projects'    -ExpectedStatus 200 -Contains 'Post a new project'
+Assert-Case -Name 'client-dashboard'  -Role 'client' -Session $client -Path '/dashboard'      -ExpectedStatus 200 -Contains 'Hire with a clear record.'
+Assert-Case -Name 'client-projects'   -Role 'client' -Session $client -Path '/my/projects'    -ExpectedStatus 200 -Contains 'Post a project'
 Assert-Case -Name 'client-market'     -Role 'client' -Session $client -Path '/projects'       -ExpectedStatus 200 -Contains 'Browse projects'
 Assert-Case -Name 'client-talent'     -Role 'client' -Session $client -Path '/freelancers'    -ExpectedStatus 200 -Contains 'View profile'
 Assert-Case -Name 'client-gigs'       -Role 'client' -Session $client -Path '/gigs'           -ExpectedStatus 200 -Contains 'Search gigs'
@@ -247,7 +244,7 @@ Assert-Case -Name 'client-denied-admin' -Role 'client' -Session $client -Path '/
 Assert-Case -Name 'client-denied-report' -Role 'client' -Session $client -Path '/reports'     -ExpectedStatus 404
 
 # --- Freelancer ------------------------------------------------------------
-Assert-Case -Name 'free-dashboard'    -Role 'freelancer' -Session $freelancer -Path '/dashboard'     -ExpectedStatus 200 -Contains 'Grow your freelance business'
+Assert-Case -Name 'free-dashboard'    -Role 'freelancer' -Session $freelancer -Path '/dashboard'     -ExpectedStatus 200 -Contains 'Deliver work that compounds.'
 Assert-Case -Name 'free-gigs'         -Role 'freelancer' -Session $freelancer -Path '/my/gigs'       -ExpectedStatus 200
 Assert-Case -Name 'free-newgig'       -Role 'freelancer' -Session $freelancer -Path '/gigs/new'      -ExpectedStatus 200 -Contains 'Create draft gig'
 Assert-Case -Name 'free-profile'      -Role 'freelancer' -Session $freelancer -Path '/profile'       -ExpectedStatus 200 -Contains 'Save profile'
@@ -268,13 +265,13 @@ Assert-Case -Name 'admin-denied-myprojects' -Role 'admin' -Session $admin -Path 
 Assert-Case -Name 'admin-denied-mygigs' -Role 'admin' -Session $admin -Path '/my/gigs'     -ExpectedStatus 404
 
 # --- Manager ---------------------------------------------------------------
-Assert-Case -Name 'mgr-dashboard'     -Role 'manager' -Session $manager -Path '/dashboard'      -ExpectedStatus 200 -Contains 'Platform performance'
+Assert-Case -Name 'mgr-dashboard'     -Role 'manager' -Session $manager -Path '/dashboard'      -ExpectedStatus 200 -Contains 'Read the platform clearly.'
 Assert-Case -Name 'mgr-reports'       -Role 'manager' -Session $manager -Path '/reports'        -ExpectedStatus 200 -Contains 'Confirmed volume'
 Assert-Case -Name 'mgr-denied-admin'  -Role 'manager' -Session $manager -Path '/admin/accounts' -ExpectedStatus 404
 
 # --- Shared signed-in behaviour -------------------------------------------
 Assert-Case -Name 'client-logout-get' -Role 'client' -Session $client -Path '/logout' -ExpectedStatus 404
-Assert-Case -Name 'client-unknown'    -Role 'client' -Session $client -Path '/no-such-page' -ExpectedStatus 404 -Contains 'does not exist'
+Assert-Case -Name 'client-unknown'    -Role 'client' -Session $client -Path '/no-such-page' -ExpectedStatus 404 -Contains 'We could not find that page'
 
 # --- Assets ----------------------------------------------------------------
 Write-Output ''
@@ -282,7 +279,7 @@ Write-Output 'Assets'
 
 $script:Checks++
 $css = Invoke-Http -Session $anon -Url "$BaseUrl/assets/app.css"
-if ($css.Status -eq 200 -and $css.Body -match '--accent-600:\s*#2447E0') {
+if ($css.Status -eq 200 -and $css.Body -match '--accent-600:\s*var\(--blue\)') {
     Write-Output '  PASS  [assets    ] /assets/app.css                   200'
 }
 else {
@@ -315,15 +312,15 @@ else {
 # Cache-busting must reflect the file on disk (Phase 0 requirement).
 $script:Checks++
 $homePage = Invoke-Http -Session $anon -Url "$BaseUrl/"
-$localCss = Join-Path (Split-Path -Parent $PSScriptRoot) 'public/assets/app.css'
+$localCss = Join-Path (Split-Path -Parent $PSScriptRoot) 'public/assets/marketing/site.css'
 $expectedVersion = ([DateTimeOffset]::new((Get-Item $localCss).LastWriteTimeUtc)).ToUnixTimeSeconds()
-$versionMatch = [regex]::Match($homePage.Body, '/assets/app\.css\?v=(\d+)')
+$versionMatch = [regex]::Match($homePage.Body, '/assets/marketing/site\.css\?v=(\d+)')
 if ($versionMatch.Success -and $versionMatch.Groups[1].Value -eq [string]$expectedVersion) {
-    Write-Output "  PASS  [assets    ] app.css cache version = $expectedVersion"
+    Write-Output "  PASS  [assets    ] marketing/site.css cache version = $expectedVersion"
 }
 else {
     $actual = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { 'absent' }
-    Write-Output "  FAIL  [assets    ] app.css cache version $actual, expected $expectedVersion"
+    Write-Output "  FAIL  [assets    ] marketing/site.css cache version $actual, expected $expectedVersion"
     $script:Failures += "asset version $actual expected $expectedVersion"
 }
 

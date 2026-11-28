@@ -17,6 +17,24 @@ JOIN proposals p ON p.project_id = a.project_id AND p.id = a.accepted_proposal_i
 LEFT JOIN payments pay ON pay.assignment_project_id = a.project_id
 GROUP BY a.project_id, p.bid_amount;
 
+CREATE OR REPLACE VIEW v_gig_order_payment_summary AS
+SELECT
+  o.id AS gig_order_id,
+  o.agreed_price AS agreed_total,
+  COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) AS confirmed_total,
+  COALESCE(SUM(CASE WHEN pay.status = 'SUBMITTED' THEN pay.amount ELSE 0 END), 0.00) AS pending_total,
+  o.agreed_price - COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) AS outstanding,
+  o.agreed_price - COALESCE(SUM(CASE WHEN pay.status IN ('CONFIRMED','SUBMITTED') THEN pay.amount ELSE 0 END), 0.00) AS available_to_submit,
+  CASE
+    WHEN COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) = o.agreed_price THEN 'PAID'
+    WHEN COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) > 0 THEN 'PARTIALLY_PAID'
+    WHEN COALESCE(SUM(CASE WHEN pay.status = 'SUBMITTED' THEN pay.amount ELSE 0 END), 0.00) > 0 THEN 'PENDING'
+    ELSE 'UNPAID'
+  END AS payment_status
+FROM gig_orders o
+LEFT JOIN payments pay ON pay.gig_order_id = o.id
+GROUP BY o.id, o.agreed_price;
+
 CREATE OR REPLACE VIEW v_freelancer_project_summary AS
 SELECT
   f.user_id,

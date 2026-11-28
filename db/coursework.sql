@@ -203,32 +203,6 @@ CREATE TABLE project_status_history (
   CONSTRAINT chk_project_history_transition CHECK ((from_status IS NULL AND to_status = 'DRAFT') OR (from_status IS NOT NULL AND from_status <> to_status))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE payments (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  assignment_project_id BIGINT UNSIGNED NOT NULL,
-  reference CHAR(36) NOT NULL,
-  amount DECIMAL(11,2) NOT NULL,
-  memo VARCHAR(250) NULL,
-  status VARCHAR(16) NOT NULL DEFAULT 'SUBMITTED',
-  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  decided_by_user_id BIGINT UNSIGNED NULL,
-  decided_at DATETIME(6) NULL,
-  decision_reason VARCHAR(500) NULL,
-  UNIQUE KEY uq_payments_reference (reference),
-  KEY ix_payments_assignment (assignment_project_id, status, id),
-  KEY ix_payments_status (status, decided_at, id),
-  KEY ix_payments_created (created_at, id),
-  CONSTRAINT fk_payments_assignment FOREIGN KEY (assignment_project_id) REFERENCES assignments(project_id),
-  CONSTRAINT fk_payments_decider FOREIGN KEY (decided_by_user_id) REFERENCES users(id),
-  CONSTRAINT chk_payments_amount CHECK (amount > 0 AND amount <= 999999999.99),
-  CONSTRAINT chk_payments_status CHECK (status IN ('SUBMITTED','CONFIRMED','REJECTED')),
-  CONSTRAINT chk_payments_decision CHECK (
-    (status = 'SUBMITTED' AND decided_by_user_id IS NULL AND decided_at IS NULL AND decision_reason IS NULL)
-    OR (status = 'CONFIRMED' AND decided_by_user_id IS NOT NULL AND decided_at IS NOT NULL AND decision_reason IS NULL)
-    OR (status = 'REJECTED' AND decided_by_user_id IS NOT NULL AND decided_at IS NOT NULL AND decision_reason IS NOT NULL AND CHAR_LENGTH(TRIM(decision_reason)) > 0)
-  )
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
 CREATE TABLE reviews (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   assignment_project_id BIGINT UNSIGNED NOT NULL,
@@ -350,6 +324,37 @@ CREATE TABLE gig_orders (
   CONSTRAINT chk_gig_orders_status CHECK (status IN ('PENDING','IN_PROGRESS','DELIVERED','REVISION_REQUESTED','COMPLETED','CANCELLED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- payments is defined last: it references both assignments and gig_orders.
+CREATE TABLE payments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  assignment_project_id BIGINT UNSIGNED NULL,
+  gig_order_id BIGINT UNSIGNED NULL,
+  reference CHAR(36) NOT NULL,
+  amount DECIMAL(11,2) NOT NULL,
+  memo VARCHAR(250) NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'SUBMITTED',
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  decided_by_user_id BIGINT UNSIGNED NULL,
+  decided_at DATETIME(6) NULL,
+  decision_reason VARCHAR(500) NULL,
+  UNIQUE KEY uq_payments_reference (reference),
+  KEY ix_payments_assignment (assignment_project_id, status, id),
+  KEY ix_payments_gig (gig_order_id, status, id),
+  KEY ix_payments_status (status, decided_at, id),
+  KEY ix_payments_created (created_at, id),
+  CONSTRAINT fk_payments_assignment FOREIGN KEY (assignment_project_id) REFERENCES assignments(project_id),
+  CONSTRAINT fk_payments_gig_order FOREIGN KEY (gig_order_id) REFERENCES gig_orders(id),
+  CONSTRAINT fk_payments_decider FOREIGN KEY (decided_by_user_id) REFERENCES users(id),
+  CONSTRAINT chk_payments_amount CHECK (amount > 0 AND amount <= 999999999.99),
+  CONSTRAINT chk_payments_single_target CHECK ((assignment_project_id IS NULL) <> (gig_order_id IS NULL)),
+  CONSTRAINT chk_payments_status CHECK (status IN ('SUBMITTED','CONFIRMED','REJECTED')),
+  CONSTRAINT chk_payments_decision CHECK (
+    (status = 'SUBMITTED' AND decided_by_user_id IS NULL AND decided_at IS NULL AND decision_reason IS NULL)
+    OR (status = 'CONFIRMED' AND decided_by_user_id IS NOT NULL AND decided_at IS NOT NULL AND decision_reason IS NULL)
+    OR (status = 'REJECTED' AND decided_by_user_id IS NOT NULL AND decided_at IS NOT NULL AND decision_reason IS NOT NULL AND CHAR_LENGTH(TRIM(decision_reason)) > 0)
+  )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 
 -- SOURCE: db/src/02_functions.sql
 DROP FUNCTION IF EXISTS fn_platform_fee;
@@ -400,6 +405,24 @@ FROM assignments a
 JOIN proposals p ON p.project_id = a.project_id AND p.id = a.accepted_proposal_id
 LEFT JOIN payments pay ON pay.assignment_project_id = a.project_id
 GROUP BY a.project_id, p.bid_amount;
+
+CREATE OR REPLACE VIEW v_gig_order_payment_summary AS
+SELECT
+  o.id AS gig_order_id,
+  o.agreed_price AS agreed_total,
+  COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) AS confirmed_total,
+  COALESCE(SUM(CASE WHEN pay.status = 'SUBMITTED' THEN pay.amount ELSE 0 END), 0.00) AS pending_total,
+  o.agreed_price - COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) AS outstanding,
+  o.agreed_price - COALESCE(SUM(CASE WHEN pay.status IN ('CONFIRMED','SUBMITTED') THEN pay.amount ELSE 0 END), 0.00) AS available_to_submit,
+  CASE
+    WHEN COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) = o.agreed_price THEN 'PAID'
+    WHEN COALESCE(SUM(CASE WHEN pay.status = 'CONFIRMED' THEN pay.amount ELSE 0 END), 0.00) > 0 THEN 'PARTIALLY_PAID'
+    WHEN COALESCE(SUM(CASE WHEN pay.status = 'SUBMITTED' THEN pay.amount ELSE 0 END), 0.00) > 0 THEN 'PENDING'
+    ELSE 'UNPAID'
+  END AS payment_status
+FROM gig_orders o
+LEFT JOIN payments pay ON pay.gig_order_id = o.id
+GROUP BY o.id, o.agreed_price;
 
 CREATE OR REPLACE VIEW v_freelancer_project_summary AS
 SELECT
@@ -544,11 +567,13 @@ BEGIN
          CAST(SUM(pay.amount) AS DECIMAL(11,2)) AS payment_volume,
          CAST(SUM(fn_platform_fee(pay.amount)) AS DECIMAL(11,2)) AS estimated_platform_revenue
   FROM payments pay
-  JOIN assignments a ON a.project_id = pay.assignment_project_id
-  JOIN projects p ON p.id = a.project_id
+  LEFT JOIN assignments a ON a.project_id = pay.assignment_project_id
+  LEFT JOIN projects p ON p.id = a.project_id
+  LEFT JOIN gig_orders o ON o.id = pay.gig_order_id
+  LEFT JOIN gigs g ON g.id = o.gig_id
   WHERE pay.status = 'CONFIRMED'
     AND pay.decided_at >= p_start_utc AND pay.decided_at < p_end_exclusive_utc
-    AND (p_service_id IS NULL OR p.service_id = p_service_id)
+    AND (p_service_id IS NULL OR p.service_id = p_service_id OR g.service_id = p_service_id)
   GROUP BY DATE_FORMAT(pay.decided_at, '%Y-%m')
   ORDER BY month_key;
 END$$

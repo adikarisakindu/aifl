@@ -69,11 +69,13 @@ BEGIN
          CAST(SUM(pay.amount) AS DECIMAL(11,2)) AS payment_volume,
          CAST(SUM(fn_platform_fee(pay.amount)) AS DECIMAL(11,2)) AS estimated_platform_revenue
   FROM payments pay
-  JOIN assignments a ON a.project_id = pay.assignment_project_id
-  JOIN projects p ON p.id = a.project_id
+  LEFT JOIN assignments a ON a.project_id = pay.assignment_project_id
+  LEFT JOIN projects p ON p.id = a.project_id
+  LEFT JOIN gig_orders o ON o.id = pay.gig_order_id
+  LEFT JOIN gigs g ON g.id = o.gig_id
   WHERE pay.status = 'CONFIRMED'
     AND pay.decided_at >= p_start_utc AND pay.decided_at < p_end_exclusive_utc
-    AND (p_service_id IS NULL OR p.service_id = p_service_id)
+    AND (p_service_id IS NULL OR p.service_id = p_service_id OR g.service_id = p_service_id)
   GROUP BY DATE_FORMAT(pay.decided_at, '%Y-%m')
   ORDER BY month_key;
 END$$

@@ -566,17 +566,33 @@ try {
         $bid = (float) ($_POST['bid_amount'] ?? 0);
         $days = (int) ($_POST['estimated_days'] ?? 0);
         $note = trim((string) ($_POST['cover_note'] ?? ''));
-        $stmt = app_db()->prepare("SELECT budget_min,budget_max FROM projects WHERE id=? AND status='OPEN'");
-        $stmt->execute([$id]);
-        $project = $stmt->fetch();
-        if (!$project || $bid < (float) $project['budget_min'] || $bid > (float) $project['budget_max'] || $days < 1 || $days > 365 || mb_strlen($note) < 30) {
-            layout('Proposal not submitted', alert_message('Check that the project is open, your price is within budget, your note has at least 30 characters and your duration is 1–365 days.') . '<p><a href="/projects/' . $id . '">Return to project</a></p>');
-            exit;
-        }
+        $db = app_db();
+        $db->beginTransaction();
         try {
-            app_db()->prepare('INSERT INTO proposals(project_id,freelancer_id,cover_note,bid_amount,estimated_days) VALUES(?,?,?,?,?)')->execute([$id, $user['id'], $note, number_format($bid, 2, '.', ''), $days]);
-        } catch (PDOException $error) {
-            if ((int) $error->errorInfo[1] === 1062) { layout('Proposal already exists', alert_message('You already submitted a proposal for this project.')); exit; }
+            $stmt = $db->prepare('SELECT budget_min,budget_max,status FROM projects WHERE id=? FOR UPDATE');
+            $stmt->execute([$id]);
+            $project = $stmt->fetch();
+            if (!$project || $project['status'] !== 'OPEN' || $bid < (float) $project['budget_min'] || $bid > (float) $project['budget_max'] || $days < 1 || $days > 365 || mb_strlen($note) < 30) {
+                $db->rollBack();
+                layout('Proposal not submitted', alert_message('Check that the project is open, your price is within budget, your note has at least 30 characters and your duration is 1–365 days.') . '<p><a href="/projects/' . $id . '">Return to project</a></p>');
+                exit;
+            }
+            $stmt = $db->prepare('SELECT id,status FROM proposals WHERE project_id=? AND freelancer_id=? FOR UPDATE');
+            $stmt->execute([$id, $user['id']]);
+            $existing = $stmt->fetch();
+            if ($existing && $existing['status'] === 'WITHDRAWN') {
+                $stmt = $db->prepare("UPDATE proposals SET status='SUBMITTED', cover_note=?, bid_amount=?, estimated_days=? WHERE id=? AND status='WITHDRAWN'");
+                $stmt->execute([$note, number_format($bid, 2, '.', ''), $days, (int) $existing['id']]);
+            } elseif ($existing) {
+                $db->rollBack();
+                layout('Proposal already exists', alert_message('You already submitted a proposal for this project.'));
+                exit;
+            } else {
+                $db->prepare('INSERT INTO proposals(project_id,freelancer_id,cover_note,bid_amount,estimated_days) VALUES(?,?,?,?,?)')->execute([$id, $user['id'], $note, number_format($bid, 2, '.', ''), $days]);
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            $db->rollBack();
             throw $error;
         }
         redirect('/projects/' . $id);
@@ -705,17 +721,30 @@ try {
         $stmt = app_db()->prepare($sql);
         $stmt->execute([$user['id']]);
         $rows = $stmt->fetchAll();
+        $gigRows = [];
+        if (gig_payments_enabled()) {
+            $gigSql = $user['role'] === 'CLIENT'
+                ? 'SELECT v.gig_order_id,g.title,v.agreed_total,v.confirmed_total,v.pending_total,v.outstanding,v.payment_status FROM v_gig_order_payment_summary v JOIN gig_orders o ON o.id=v.gig_order_id JOIN gigs g ON g.id=o.gig_id WHERE o.client_id=? ORDER BY o.updated_at DESC'
+                : 'SELECT v.gig_order_id,g.title,v.agreed_total,v.confirmed_total,v.pending_total,v.outstanding,v.payment_status FROM v_gig_order_payment_summary v JOIN gig_orders o ON o.id=v.gig_order_id JOIN gigs g ON g.id=o.gig_id WHERE o.freelancer_id=? ORDER BY o.updated_at DESC';
+            $gigStmt = app_db()->prepare($gigSql);
+            $gigStmt->execute([$user['id']]);
+            $gigRows = $gigStmt->fetchAll();
+        }
         $intro = $user['role'] === 'CLIENT' ? 'Review simulated payments, outstanding balances and available project budget.' : 'Review agreed project amounts, confirmed payments and outstanding balances for your work.';
         $totals = ['confirmed' => 0.0, 'pending' => 0.0, 'outstanding' => 0.0];
-        foreach ($rows as $row) {
+        foreach (array_merge($rows, $gigRows) as $row) {
             $totals['confirmed'] += (float) $row['confirmed_total'];
             $totals['pending'] += (float) $row['pending_total'];
             $totals['outstanding'] += (float) $row['outstanding'];
         }
         $summary = '<div class="stat-row"><div><span>Confirmed</span><strong>$' . e(number_format($totals['confirmed'], 2)) . '</strong></div><div><span>Pending review</span><strong>$' . e(number_format($totals['pending'], 2)) . '</strong></div><div><span>Outstanding</span><strong>$' . e(number_format($totals['outstanding'], 2)) . '</strong></div></div>'
             . '<p class="muted mt-3">All payment records are simulated analytical records. No funds are transferred.</p>';
-        $content = $rows
-            ? $summary . '<section class="panel"><div class="panel-head"><div><h2>Assignment ledger</h2><p class="panel-lede">Agreed, confirmed, pending and outstanding amounts by project.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Agreed</th><th scope="col">Confirmed</th><th scope="col">Pending</th><th scope="col">Outstanding</th><th scope="col">Status</th></tr></thead><tbody>' . implode('', array_map(fn($r) => '<tr><td><a href="/assignments/' . e($r['project_id']) . '">' . e($r['title']) . '</a></td><td class="num">$' . e($r['agreed_total']) . '</td><td class="num">$' . e($r['confirmed_total']) . '</td><td class="num">$' . e($r['pending_total']) . '</td><td class="num">$' . e($r['outstanding']) . '</td><td><span class="badge">' . e($r['payment_status']) . '</span></td></tr>', $rows)) . '</tbody></table></div></section>'
+        $assignmentPanel = '<section class="panel"><div class="panel-head"><div><h2>Assignment ledger</h2><p class="panel-lede">Agreed, confirmed, pending and outstanding amounts by project.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Agreed</th><th scope="col">Confirmed</th><th scope="col">Pending</th><th scope="col">Outstanding</th><th scope="col">Status</th></tr></thead><tbody>' . implode('', array_map(fn($r) => '<tr><td><a href="/assignments/' . e($r['project_id']) . '">' . e($r['title']) . '</a></td><td class="num">$' . e($r['agreed_total']) . '</td><td class="num">$' . e($r['confirmed_total']) . '</td><td class="num">$' . e($r['pending_total']) . '</td><td class="num">$' . e($r['outstanding']) . '</td><td><span class="badge">' . e($r['payment_status']) . '</span></td></tr>', $rows)) . '</tbody></table></div></section>';
+        $gigPanel = $gigRows
+            ? '<section class="panel"><div class="panel-head"><div><h2>Gig order ledger</h2><p class="panel-lede">Agreed, confirmed, pending and outstanding amounts by gig order.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Gig</th><th scope="col">Agreed</th><th scope="col">Confirmed</th><th scope="col">Pending</th><th scope="col">Outstanding</th><th scope="col">Status</th></tr></thead><tbody>' . implode('', array_map(fn($r) => '<tr><td><a href="/orders/' . e($r['gig_order_id']) . '">' . e($r['title']) . '</a></td><td class="num">$' . e($r['agreed_total']) . '</td><td class="num">$' . e($r['confirmed_total']) . '</td><td class="num">$' . e($r['pending_total']) . '</td><td class="num">$' . e($r['outstanding']) . '</td><td><span class="badge">' . e($r['payment_status']) . '</span></td></tr>', $gigRows)) . '</tbody></table></div></section>'
+            : '';
+        $content = $rows || $gigRows
+            ? $summary . ($rows ? $assignmentPanel : '') . $gigPanel
             : $summary . '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('cash', 20) . '</span><h2>No payment records yet</h2><p>Ledger entries appear once an assignment is in place.</p><a class="btn btn-ghost" href="/my/assignments">Open assignments</a></div>';
         layout('Payment information', $content, ['lede' => $intro]);
         exit;
@@ -765,21 +794,58 @@ try {
         $memo = trim((string) ($_POST['memo'] ?? '')) ?: null;
         $reference = trim((string) ($_POST['reference'] ?? ''));
         if (!preg_match('/^[0-9a-f-]{36}$/i', $reference)) { http_response_code(422); exit('Invalid payment reference'); }
-        $owner = app_db()->prepare('SELECT p.client_id FROM assignments a JOIN projects p ON p.id=a.project_id WHERE a.project_id=?');
-        $owner->execute([$assignmentId]);
-        if ((int) $owner->fetchColumn() !== (int) $user['id'] || $amount <= 0) { http_response_code(403); exit('Payment is not allowed'); }
         $db = app_db();
-        $existing = $db->prepare('SELECT assignment_project_id,amount,memo FROM payments WHERE reference=?');
-        $existing->execute([$reference]);
-        $replay = $existing->fetch();
-        if ($replay) {
-            if ((int) $replay['assignment_project_id'] !== $assignmentId || (float) $replay['amount'] !== round($amount, 2) || (string) ($replay['memo'] ?? '') !== (string) ($memo ?? '')) {
+        $gig = gig_payments_enabled();
+        $targetCols = 'assignment_project_id,' . ($gig ? 'gig_order_id,' : '') . 'amount,memo';
+        $db->beginTransaction();
+        try {
+            $owner = $db->prepare('SELECT p.client_id FROM assignments a JOIN projects p ON p.id=a.project_id WHERE a.project_id=? FOR UPDATE');
+            $owner->execute([$assignmentId]);
+            $clientId = $owner->fetchColumn();
+            if ($clientId === false || (int) $clientId !== (int) $user['id'] || $amount <= 0) {
+                $db->rollBack();
+                http_response_code(403);
+                exit('Payment is not allowed');
+            }
+            $existing = $db->prepare('SELECT ' . $targetCols . ' FROM payments WHERE reference=?');
+            $existing->execute([$reference]);
+            $replay = $existing->fetch();
+            if ($replay) {
+                $sameTarget = (int) $replay['assignment_project_id'] === $assignmentId && (!$gig || $replay['gig_order_id'] === null);
+                if (!$sameTarget || (float) $replay['amount'] !== round($amount, 2) || (string) ($replay['memo'] ?? '') !== (string) ($memo ?? '')) {
+                    $db->rollBack();
+                    http_response_code(409);
+                    exit('Payment reference payload conflict');
+                }
+                $db->commit();
+                redirect('/assignments/' . $assignmentId);
+            }
+            $cap = $db->prepare('SELECT available_to_submit FROM v_assignment_payment_summary WHERE project_id=?');
+            $cap->execute([$assignmentId]);
+            if (round($amount, 2) > (float) $cap->fetchColumn()) {
+                $db->rollBack();
+                http_response_code(422);
+                exit('Payment exceeds the outstanding balance');
+            }
+            try {
+                $db->prepare('INSERT INTO payments(assignment_project_id,reference,amount,memo) VALUES(?,?,?,?)')->execute([$assignmentId, $reference, number_format($amount, 2, '.', ''), $memo]);
+            } catch (PDOException $error) {
+                if ((int) $error->errorInfo[1] !== 1062) { throw $error; }
+                $db->rollBack();
+                $winner = $db->prepare('SELECT ' . $targetCols . ' FROM payments WHERE reference=?');
+                $winner->execute([$reference]);
+                $row = $winner->fetch();
+                if ($row && (int) $row['assignment_project_id'] === $assignmentId && (!$gig || $row['gig_order_id'] === null) && (float) $row['amount'] === round($amount, 2) && (string) ($row['memo'] ?? '') === (string) ($memo ?? '')) {
+                    redirect('/assignments/' . $assignmentId);
+                }
                 http_response_code(409);
                 exit('Payment reference payload conflict');
             }
-            redirect('/assignments/' . $assignmentId);
+            $db->commit();
+        } catch (Throwable $error) {
+            $db->rollBack();
+            throw $error;
         }
-        $db->prepare('INSERT INTO payments(assignment_project_id,reference,amount,memo) VALUES(?,?,?,?)')->execute([$assignmentId, $reference, number_format($amount, 2, '.', ''), $memo]);
         redirect('/assignments/' . $assignmentId);
     }
 
@@ -1004,7 +1070,18 @@ try {
         }
         $brief .= '</section>';
         $controlsPanel = $controls !== '' ? '<section class="panel mt-4"><div class="panel-head"><div><h2>Next actions</h2><p class="panel-lede">Available to your role at this stage of the order.</p></div></div>' . $controls . '</section>' : '';
-        layout('Order #' . $order['id'], $meta . $brief . $controlsPanel, ['lede' => 'Client: ' . $order['client_name'] . ' · Freelancer: ' . $order['freelancer_name']]);
+        $paymentPanel = '';
+        if (gig_payments_enabled()) {
+            $led = app_db()->prepare('SELECT agreed_total,confirmed_total,pending_total,outstanding,available_to_submit,payment_status FROM v_gig_order_payment_summary WHERE gig_order_id=?');
+            $led->execute([(int) $order['id']]);
+            $ledger = $led->fetch();
+            $paymentPanel = '<section class="panel mt-4"><div class="panel-head"><div><h2>Simulated payment ledger</h2><p class="panel-lede">No money is transferred. Confirmed payments are analytical records only.</p></div><span class="badge">' . e($ledger['payment_status']) . '</span></div><div class="ledger"><div class="ledger-item"><span>Agreed</span><strong class="ledger-value">$' . e($ledger['agreed_total']) . '</strong></div><div class="ledger-item"><span>Confirmed</span><strong class="ledger-value">$' . e($ledger['confirmed_total']) . '</strong></div><div class="ledger-item"><span>Pending</span><strong class="ledger-value">$' . e($ledger['pending_total']) . '</strong></div><div class="ledger-item"><span>Available to submit</span><strong class="ledger-value">$' . e($ledger['available_to_submit']) . '</strong></div></div>';
+            if ((int) $user['id'] === (int) $order['client_id'] && $order['status'] === 'COMPLETED' && (float) $ledger['available_to_submit'] > 0) {
+                $paymentPanel .= '<form method="post" action="/orders/' . e($order['id']) . '/payments" class="stack mt-4"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="reference" value="' . e(sprintf('%08d-%04d-%04d-%04d-%012d', random_int(0, 99999999), random_int(0, 9999), random_int(0, 9999), random_int(0, 9999), random_int(0, 999999999999))) . '"><label for="order-payment-amount">Amount<input id="order-payment-amount" type="number" step="0.01" min="0.01" max="' . e($ledger['available_to_submit']) . '" name="amount" required></label><label for="order-payment-memo">Memo<input id="order-payment-memo" name="memo" maxlength="250"></label><div class="cluster"><button class="btn btn-primary" type="submit">Submit simulated payment</button><span class="muted">Recorded for analysis only.</span></div></form>';
+            }
+            $paymentPanel .= '</section>';
+        }
+        layout('Order #' . $order['id'], $meta . $brief . $controlsPanel . $paymentPanel, ['lede' => 'Client: ' . $order['client_name'] . ' · Freelancer: ' . $order['freelancer_name']]);
         exit;
     }
 
@@ -1034,8 +1111,71 @@ try {
         redirect('/orders/' . (int) $match[1]);
     }
 
+    if (preg_match('#^/orders/([1-9][0-9]*)/payments$#', $path, $match) && $method === 'POST') {
+        verify_csrf();
+        if (!gig_payments_enabled()) { http_response_code(404); exit('Not found'); }
+        $orderId = (int) $match[1];
+        $amount = (float) ($_POST['amount'] ?? 0);
+        $memo = trim((string) ($_POST['memo'] ?? '')) ?: null;
+        $reference = trim((string) ($_POST['reference'] ?? ''));
+        if (!preg_match('/^[0-9a-f-]{36}$/i', $reference)) { http_response_code(422); exit('Invalid payment reference'); }
+        $db = app_db();
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare('SELECT client_id,status FROM gig_orders WHERE id=? FOR UPDATE');
+            $stmt->execute([$orderId]);
+            $order = $stmt->fetch();
+            if (!$order || (int) $order['client_id'] !== (int) $user['id'] || $order['status'] !== 'COMPLETED' || $amount <= 0) {
+                $db->rollBack();
+                http_response_code(403);
+                exit('Payment is not allowed');
+            }
+            $existing = $db->prepare('SELECT assignment_project_id,gig_order_id,amount,memo FROM payments WHERE reference=?');
+            $existing->execute([$reference]);
+            $replay = $existing->fetch();
+            if ($replay) {
+                $sameTarget = (int) $replay['gig_order_id'] === $orderId && $replay['assignment_project_id'] === null;
+                if (!$sameTarget || (float) $replay['amount'] !== round($amount, 2) || (string) ($replay['memo'] ?? '') !== (string) ($memo ?? '')) {
+                    $db->rollBack();
+                    http_response_code(409);
+                    exit('Payment reference payload conflict');
+                }
+                $db->commit();
+                redirect('/orders/' . $orderId);
+            }
+            $cap = $db->prepare('SELECT available_to_submit FROM v_gig_order_payment_summary WHERE gig_order_id=?');
+            $cap->execute([$orderId]);
+            if (round($amount, 2) > (float) $cap->fetchColumn()) {
+                $db->rollBack();
+                http_response_code(422);
+                exit('Payment exceeds the outstanding balance');
+            }
+            try {
+                $db->prepare('INSERT INTO payments(gig_order_id,reference,amount,memo) VALUES(?,?,?,?)')->execute([$orderId, $reference, number_format($amount, 2, '.', ''), $memo]);
+            } catch (PDOException $error) {
+                if ((int) $error->errorInfo[1] !== 1062) { throw $error; }
+                $db->rollBack();
+                $winner = $db->prepare('SELECT assignment_project_id,gig_order_id,amount,memo FROM payments WHERE reference=?');
+                $winner->execute([$reference]);
+                $row = $winner->fetch();
+                if ($row && (int) $row['gig_order_id'] === $orderId && $row['assignment_project_id'] === null && (float) $row['amount'] === round($amount, 2) && (string) ($row['memo'] ?? '') === (string) ($memo ?? '')) {
+                    redirect('/orders/' . $orderId);
+                }
+                http_response_code(409);
+                exit('Payment reference payload conflict');
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            $db->rollBack();
+            throw $error;
+        }
+        redirect('/orders/' . $orderId);
+    }
+
     if ($path === '/admin/payments' && $method === 'GET' && $user['role'] === 'ADMIN') {
-        $rows = app_db()->query("SELECT pay.id,pay.amount,pay.status,pay.created_at,p.title,u.display_name FROM payments pay JOIN projects p ON p.id=pay.assignment_project_id JOIN users u ON u.id=p.client_id ORDER BY pay.created_at DESC LIMIT 50")->fetchAll();
+        $rows = app_db()->query(gig_payments_enabled()
+            ? "SELECT pay.id,pay.amount,pay.status,pay.created_at,COALESCE(p.title,g.title) title,u.display_name FROM payments pay LEFT JOIN assignments a ON a.project_id=pay.assignment_project_id LEFT JOIN projects p ON p.id=a.project_id LEFT JOIN gig_orders o ON o.id=pay.gig_order_id LEFT JOIN gigs g ON g.id=o.gig_id JOIN users u ON u.id=COALESCE(p.client_id,o.client_id) ORDER BY pay.created_at DESC LIMIT 50"
+            : "SELECT pay.id,pay.amount,pay.status,pay.created_at,p.title,u.display_name FROM payments pay JOIN projects p ON p.id=pay.assignment_project_id JOIN users u ON u.id=p.client_id ORDER BY pay.created_at DESC LIMIT 50")->fetchAll();
         $content = $rows
             ? '<section class="panel"><div class="panel-head"><div><h2>Payment records</h2><p class="panel-lede">Simulated payments awaiting confirmation or already decided.</p></div><span class="badge">' . e(count($rows)) . '</span></div><div class="table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Client</th><th scope="col">Amount</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>' . implode('', array_map(fn($r) => '<tr><td>' . e($r['title']) . '</td><td>' . e($r['display_name']) . '</td><td class="num">$' . e($r['amount']) . '</td><td><span class="badge">' . e($r['status']) . '</span></td><td><div class="cluster">' . ($r['status'] === 'SUBMITTED' ? '<form method="post" action="/admin/payments/' . e($r['id']) . '/confirm" class="inline"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm" type="submit">Confirm</button></form><form method="post" action="/admin/payments/' . e($r['id']) . '/reject" class="inline"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="reason" value="Rejected during Admin review"><button class="btn btn-ghost btn-sm" type="submit">Reject</button></form>' : '<span class="muted">No action</span>') . '</div></td></tr>', $rows)) . '</tbody></table></div></section>'
             : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('cash', 20) . '</span><h2>No payment records yet</h2><p>Submitted simulated payments appear here for confirmation.</p></div>';
@@ -1118,14 +1258,24 @@ try {
         $serviceRows = $db->query("SELECT s.name,COUNT(DISTINCT p.id) projects,COUNT(DISTINCT CASE WHEN p.status='COMPLETED' THEN p.id END) completed,COUNT(DISTINCT pr.id) proposals FROM ai_services s LEFT JOIN projects p ON p.service_id=s.id LEFT JOIN proposals pr ON pr.project_id=p.id GROUP BY s.id,s.name ORDER BY projects DESC,s.name")->fetchAll();
         $paymentRows = $db->query("SELECT status,COUNT(*) records,COALESCE(SUM(amount),0) volume FROM payments GROUP BY status ORDER BY status")->fetchAll();
         $projectMonthly = $db->query("SELECT DATE_FORMAT(created_at,'%Y-%m') month_key, COUNT(*) projects_created FROM projects GROUP BY DATE_FORMAT(created_at,'%Y-%m') ORDER BY month_key DESC")->fetchAll();
-        $paymentMonthly = $db->query("SELECT DATE_FORMAT(decided_at,'%Y-%m') month_key, COUNT(*) confirmed_payments, COALESCE(SUM(amount),0) payment_volume, COALESCE(SUM(fn_platform_fee(amount)),0) estimated_platform_revenue FROM payments WHERE status='CONFIRMED' AND decided_at IS NOT NULL GROUP BY DATE_FORMAT(decided_at,'%Y-%m') ORDER BY month_key DESC")->fetchAll();
-        $clientRows = $db->query("SELECT u.display_name, COUNT(DISTINCT p.id) projects, COALESCE(SUM(CASE WHEN pay.status='CONFIRMED' THEN pay.amount ELSE 0 END),0) confirmed_volume FROM users u JOIN client_profiles cp ON cp.user_id=u.id LEFT JOIN projects p ON p.client_id=u.id LEFT JOIN assignments a ON a.project_id=p.id LEFT JOIN payments pay ON pay.assignment_project_id=a.project_id GROUP BY u.id,u.display_name ORDER BY projects DESC,u.display_name")->fetchAll();
-        $freelancerRows = $db->query("SELECT u.display_name, COUNT(DISTINCT pr.id) proposals, COUNT(DISTINCT a.project_id) assignments, COALESCE(SUM(CASE WHEN pay.status='CONFIRMED' THEN pay.amount ELSE 0 END),0) confirmed_volume FROM users u JOIN freelancer_profiles fp ON fp.user_id=u.id LEFT JOIN proposals pr ON pr.freelancer_id=u.id LEFT JOIN assignments a ON a.accepted_proposal_id=pr.id AND a.project_id=pr.project_id LEFT JOIN payments pay ON pay.assignment_project_id=a.project_id GROUP BY u.id,u.display_name ORDER BY assignments DESC,proposals DESC,u.display_name")->fetchAll();
+        $stmt = $db->prepare('CALL sp_payment_revenue_report(?, ?, NULL)');
+        $stmt->execute(['2000-01-01 00:00:00', gmdate('Y-m-d H:i:s', strtotime('+1 day'))]);
+        $paymentMonthly = array_reverse($stmt->fetchAll());
+        $stmt->closeCursor();
+        $gig = gig_payments_enabled();
+        $clientVolume = $gig
+            ? "SELECT t.client_id, SUM(CASE WHEN t.status='CONFIRMED' THEN t.amount ELSE 0 END) AS confirmed_volume FROM (SELECT COALESCE(pj.client_id,o.client_id) AS client_id, pay.status, pay.amount FROM payments pay LEFT JOIN assignments a ON a.project_id=pay.assignment_project_id LEFT JOIN projects pj ON pj.id=a.project_id LEFT JOIN gig_orders o ON o.id=pay.gig_order_id) t GROUP BY t.client_id"
+            : "SELECT t.client_id, SUM(CASE WHEN t.status='CONFIRMED' THEN t.amount ELSE 0 END) AS confirmed_volume FROM (SELECT pj.client_id, pay.status, pay.amount FROM payments pay JOIN assignments a ON a.project_id=pay.assignment_project_id JOIN projects pj ON pj.id=a.project_id) t GROUP BY t.client_id";
+        $clientRows = $db->query("SELECT u.display_name, COUNT(DISTINCT p.id) projects, COALESCE(pay.confirmed_volume,0) confirmed_volume FROM users u JOIN client_profiles cp ON cp.user_id=u.id LEFT JOIN projects p ON p.client_id=u.id LEFT JOIN ({$clientVolume}) pay ON pay.client_id=u.id GROUP BY u.id,u.display_name,pay.confirmed_volume ORDER BY projects DESC,u.display_name")->fetchAll();
+        $freelancerVolume = $gig
+            ? "SELECT t.freelancer_id, SUM(CASE WHEN t.status='CONFIRMED' THEN t.amount ELSE 0 END) AS confirmed_volume FROM (SELECT COALESCE(pr.freelancer_id,o.freelancer_id) AS freelancer_id, pay.status, pay.amount FROM payments pay LEFT JOIN assignments a ON a.project_id=pay.assignment_project_id LEFT JOIN proposals pr ON pr.project_id=a.project_id AND pr.id=a.accepted_proposal_id LEFT JOIN gig_orders o ON o.id=pay.gig_order_id) t GROUP BY t.freelancer_id"
+            : "SELECT t.freelancer_id, SUM(CASE WHEN t.status='CONFIRMED' THEN t.amount ELSE 0 END) AS confirmed_volume FROM (SELECT pr.freelancer_id, pay.status, pay.amount FROM payments pay JOIN assignments a ON a.project_id=pay.assignment_project_id JOIN proposals pr ON pr.project_id=a.project_id AND pr.id=a.accepted_proposal_id) t GROUP BY t.freelancer_id";
+        $freelancerRows = $db->query("SELECT u.display_name, COUNT(DISTINCT pr.id) proposals, COUNT(DISTINCT a.project_id) assignments, COALESCE(pay.confirmed_volume,0) confirmed_volume FROM users u JOIN freelancer_profiles fp ON fp.user_id=u.id LEFT JOIN proposals pr ON pr.freelancer_id=u.id LEFT JOIN assignments a ON a.accepted_proposal_id=pr.id AND a.project_id=pr.project_id LEFT JOIN ({$freelancerVolume}) pay ON pay.freelancer_id=u.id GROUP BY u.id,u.display_name,pay.confirmed_volume ORDER BY assignments DESC,proposals DESC,u.display_name")->fetchAll();
         $statusTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['status']) . '</td><td>' . e($r['total']) . '</td></tr>', $projectStatuses));
         $serviceTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['name']) . '</td><td>' . e($r['projects']) . '</td><td>' . e($r['proposals']) . '</td><td>' . e($r['completed']) . '</td></tr>', $serviceRows));
         $paymentTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['status']) . '</td><td>' . e($r['records']) . '</td><td>$' . e($r['volume']) . '</td></tr>', $paymentRows));
         $projectMonthlyTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['month_key']) . '</td><td>' . e($r['projects_created']) . '</td></tr>', $projectMonthly));
-        $paymentMonthlyTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['month_key']) . '</td><td>' . e($r['confirmed_payments']) . '</td><td>$' . e($r['payment_volume']) . '</td><td>$' . e($r['estimated_platform_revenue']) . '</td></tr>', $paymentMonthly));
+        $paymentMonthlyTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['month_key']) . '</td><td>' . e($r['confirmed_count']) . '</td><td>$' . e($r['payment_volume']) . '</td><td>$' . e($r['estimated_platform_revenue']) . '</td></tr>', $paymentMonthly));
         $clientTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['display_name']) . '</td><td>' . e($r['projects']) . '</td><td>$' . e($r['confirmed_volume']) . '</td></tr>', $clientRows));
         $freelancerTable = implode('', array_map(fn($r) => '<tr><td>' . e($r['display_name']) . '</td><td>' . e($r['proposals']) . '</td><td>' . e($r['assignments']) . '</td><td>$' . e($r['confirmed_volume']) . '</td></tr>', $freelancerRows));
         $statusMax = max(1, ...array_map(fn($r) => (int) $r['total'], $projectStatuses));
@@ -1163,6 +1313,9 @@ try {
 
     http_response_code(404);
     layout('Page not found', '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('search', 20) . '</span><h2>We could not find that page</h2><p>The address may be mistyped or the record may no longer be available.</p><a class="btn btn-primary" href="/dashboard">Return to dashboard</a></div>');
+} catch (CsrfException $error) {
+    http_response_code(403);
+    layout('Request rejected', '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('shield', 20) . '</span><h2>Invalid form token</h2><p>Reload the page and submit the form again.</p><a class="btn btn-ghost" href="/dashboard">Return to dashboard</a></div>');
 } catch (Throwable $error) {
     error_log($error->getMessage());
     http_response_code(500);

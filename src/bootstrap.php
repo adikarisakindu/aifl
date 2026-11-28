@@ -66,12 +66,27 @@ function csrf_token(): string
     return $_SESSION['csrf'];
 }
 
+final class CsrfException extends RuntimeException {}
 function verify_csrf(): void
 {
     if (!hash_equals($_SESSION['csrf'] ?? '', (string) ($_POST['csrf'] ?? ''))) {
-        http_response_code(403);
-        throw new RuntimeException('Invalid form token.');
+        throw new CsrfException('Invalid form token.');
     }
+}
+
+/**
+ * True once migration 003 has added payments.gig_order_id to this database.
+ * Both stacks mount the same code, so the live app must keep working until
+ * its migration is approved. Remove this guard after the live migration.
+ */
+function gig_payments_enabled(): bool
+{
+    static $enabled = null;
+    if ($enabled === null) {
+        $stmt = app_db()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND COLUMN_NAME = 'gig_order_id'");
+        $enabled = (int) $stmt->fetchColumn() > 0;
+    }
+    return $enabled;
 }
 
 /**
