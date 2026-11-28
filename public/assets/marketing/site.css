@@ -359,38 +359,38 @@ p { text-wrap: pretty; }
 .workspace-body {
   display: grid; grid-template-columns: 216px minmax(0, 1fr);
   min-height: 560px; border-radius: 10px; overflow: hidden;
-  background: var(--app-bg); color: var(--ink);
+  background: var(--bg); color: var(--text);
   font-size: 0.8125rem;
 }
-.ws-side { background: var(--app-surface); border-right: 1px solid #E6E8EC; padding: 20px 16px; display: flex; flex-direction: column; gap: 22px; }
+.ws-side { background: var(--surface); border-right: 1px solid var(--line); padding: 20px 16px; display: flex; flex-direction: column; gap: 22px; }
 .ws-brand { font-size: 0.9375rem; padding: 2px 8px; }
-.ws-brand .brand-word { color: var(--ink); }
+.ws-brand .brand-word { color: var(--text); }
 .ws-nav { display: flex; flex-direction: column; gap: 2px; }
-.ws-nav li { padding: 8px 10px; border-radius: 6px; color: #5B6270; font-weight: 500; }
-.ws-nav li.is-active { background: #EDF0FF; color: #2447E0; }
-.ws-user { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px 8px 0; border-top: 1px solid #E6E8EC; }
-.ws-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #E8ECFF; color: #2447E0; font-size: 0.6875rem; font-weight: 700; }
+.ws-nav li { padding: 8px 10px; border-radius: 6px; color: var(--muted); font-weight: 500; }
+.ws-nav li.is-active { background: var(--blue-soft); color: var(--blue-bright); }
+.ws-user { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px 8px 0; border-top: 1px solid var(--line); }
+.ws-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--blue-soft); color: var(--blue-bright); font-size: 0.6875rem; font-weight: 700; }
 .ws-user strong { display: block; font-size: 0.75rem; }
-.ws-user small { color: #858C99; font-size: 0.6875rem; }
+.ws-user small { color: var(--dim); font-size: 0.6875rem; }
 .ws-main { padding: 26px 30px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .ws-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.ws-head h3 { font-size: 1.25rem; letter-spacing: -0.025em; color: var(--ink); font-weight: 600; }
-.ws-head p { margin-top: 4px; color: #5B6270; font-size: 0.8125rem; }
-.ws-btn { padding: 9px 14px; border-radius: 6px; background: #2447E0; color: #fff; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.ws-head h3 { font-size: 1.25rem; letter-spacing: -0.025em; color: var(--text); font-weight: 600; }
+.ws-head p { margin-top: 4px; color: var(--muted); font-size: 0.8125rem; }
+.ws-btn { padding: 9px 14px; border-radius: 8px; background: var(--blue); color: #05070F; font-size: 0.75rem; font-weight: 600; white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32); }
 .ws-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.ws-metrics > div { background: var(--app-surface); border: 1px solid #E6E8EC; border-radius: 8px; padding: 14px 16px; }
-.ws-metrics span { display: block; font-size: 0.6875rem; color: #858C99; }
-.ws-metrics strong { display: block; margin-top: 6px; font-size: 1.25rem; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.ws-table { background: var(--app-surface); border: 1px solid #E6E8EC; border-radius: 8px; overflow: hidden; }
-.ws-row { display: grid; grid-template-columns: minmax(0, 2.2fr) 0.8fr 0.9fr 0.5fr; gap: 16px; align-items: center; padding: 13px 16px; border-top: 1px solid #EEF0F3; }
+.ws-metrics > div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.ws-metrics span { display: block; font-size: 0.6875rem; color: var(--dim); }
+.ws-metrics strong { display: block; margin-top: 6px; font-size: 1.25rem; letter-spacing: -0.02em; color: var(--text); font-variant-numeric: tabular-nums; }
+.ws-table { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ws-row { display: grid; grid-template-columns: minmax(0, 2.2fr) 0.8fr 0.9fr 0.5fr; gap: 16px; align-items: center; padding: 13px 16px; border-top: 1px solid var(--line); }
 .ws-row:first-child { border-top: 0; }
-.ws-row-head { font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.1em; color: #858C99; background: #FAFBFC; }
+.ws-row-head { font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); background: var(--surface-3); }
 .ws-row strong { display: block; font-size: 0.78rem; font-weight: 600; }
-.ws-row small { display: block; margin-top: 2px; color: #858C99; font-size: 0.68rem; }
-.ws-row .num { color: #3C424C; }
+.ws-row small { display: block; margin-top: 2px; color: var(--dim); font-size: 0.68rem; }
+.ws-row .num { color: var(--muted); }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 4px; font-size: 0.625rem; font-weight: 600; font-style: normal; letter-spacing: 0.04em; border: 1px solid transparent; }
-.chip-open { background: #EDF0FF; color: #2447E0; border-color: #DCE3FF; }
-.chip-assigned { background: #FFF2E8; color: #9A4A1F; border-color: #FFE1CC; }
+.chip-open { background: var(--blue-soft); color: var(--blue-bright); border-color: rgba(96, 139, 255, 0.2); }
+.chip-assigned { background: var(--orange-soft); color: var(--orange); border-color: rgba(241, 140, 98, 0.25); }
 .ws-float {
   position: absolute; right: 34px; bottom: -28px;
   display: flex; align-items: center; gap: 12px;
@@ -451,7 +451,7 @@ p { text-wrap: pretty; }
 .mock-field b { font-size: 0.8125rem; font-weight: 500; color: var(--text); line-height: 1.45; }
 .mock-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .mock-actions { display: flex; align-items: center; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
-.mock-btn { padding: 9px 15px; border-radius: 6px; background: var(--blue); color: #05070F; font-size: 0.75rem; font-weight: 600; }
+.mock-btn { padding: 9px 15px; border-radius: 7px; background: var(--blue); color: #05070F; font-size: 0.75rem; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32); }
 .mock-btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line-strong); }
 .mock-hint { font-size: 0.6875rem; color: var(--dim); }
 .mock-proposals { display: flex; flex-direction: column; gap: 8px; }

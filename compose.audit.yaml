@@ -1,0 +1,42 @@
+# Isolated audit stack: fresh database volume, port 8081.
+# The live stack (compose.yaml, aifl_mysql_data, port 8080) is never touched.
+# Start: docker compose -p aifl-audit -f compose.audit.yaml up -d
+# Remove afterwards: docker compose -p aifl-audit -f compose.audit.yaml down -v
+services:
+  db-audit:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: aifl_audit
+      MYSQL_ROOT_PASSWORD: audit-root-password
+      MYSQL_USER: aifl_app
+      MYSQL_PASSWORD: audit-app-password
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - aifl_audit_data:/var/lib/mysql
+      - ./db/coursework.sql:/docker-entrypoint-initdb.d/01-coursework.sql:ro
+      - ./db/demo_data.sql:/docker-entrypoint-initdb.d/02-demo_data.sql:ro
+      - ./db/targeted_sample_data.sql:/docker-entrypoint-initdb.d/03-targeted_sample_data.sql:ro
+  web-audit:
+    image: aifl-web:latest
+    environment:
+      APP_ENV: development
+      DEMO_MODE: "0"
+      DB_HOST: db-audit
+      DB_PORT: 3306
+      DB_NAME: aifl_audit
+      DB_APP_USER: aifl_app
+      DB_APP_PASSWORD: audit-app-password
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      db-audit:
+        condition: service_healthy
+    volumes:
+      - .:/var/www/html
+volumes:
+  aifl_audit_data:
+    name: aifl_audit_data

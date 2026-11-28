@@ -263,26 +263,35 @@ a:hover { color: var(--text); text-decoration: underline; text-decoration-color:
 /* -------------------------------------------------------------------------- */
 .btn, .button, button {
   position: relative;
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 40px; padding: 0 18px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.6rem;
+  min-height: 48px; padding: 0 22px;
   border: 1px solid transparent; border-radius: var(--radius-md);
   background: var(--blue); color: #05070F;
-  font-family: inherit; font-size: var(--text-sm); font-weight: 600;
+  font-family: inherit; font-size: var(--text-ui); font-weight: 600;
   letter-spacing: -0.01em; line-height: 1; text-decoration: none; white-space: nowrap;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 10px 30px rgba(96, 139, 255, 0.2);
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
     color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
 }
 .btn:hover, .button:hover, button:hover {
   background: var(--blue-bright); color: #05070F; text-decoration: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), var(--glow-blue);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 12px 34px rgba(96, 139, 255, 0.28);
 }
 .btn:active, .button:active, button:active { transform: translateY(1px); }
 .btn svg, .button svg { transition: transform var(--dur) var(--ease); }
 .btn:hover svg, .button:hover svg { transform: translateX(3px); }
 
-.btn-sm { min-height: 38px; padding: 0 15px; font-size: var(--text-sm); border-radius: 7px; }
+.btn-primary, .button.primary, button.primary {
+  background: var(--blue); color: #05070F;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 10px 30px rgba(96, 139, 255, 0.2);
+}
+.btn-primary:hover, .button.primary:hover, button.primary:hover {
+  background: var(--blue-bright);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 12px 34px rgba(96, 139, 255, 0.28);
+}
+
+.btn-sm { min-height: 40px; padding: 0 17px; font-size: var(--text-sm); border-radius: 7px; }
 .btn-block { width: 100%; }
 
 .btn-ghost, .button.secondary, button.secondary {
