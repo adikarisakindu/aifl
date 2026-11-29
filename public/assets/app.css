@@ -1305,6 +1305,10 @@ td .badge { vertical-align: middle; }
 
 @media (max-width: 600px) {
   .metric-grid { grid-template-columns: minmax(0, 1fr); }
+  .filter-bar { align-items: stretch; flex-direction: column; }
+  .filter-bar > p { margin: 0; }
+  .filter-bar .search-bar { flex: 0 0 auto; }
+  .filter-bar > .btn { width: 100%; }
   .search-bar { flex-direction: column; align-items: stretch; padding: var(--space-2); }
   .search-bar input { min-height: 38px; }
   .search-bar select { width: 100%; }

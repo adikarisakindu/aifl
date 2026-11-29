@@ -540,3 +540,67 @@ FROM (SELECT 1 n UNION ALL SELECT 2) x
 JOIN assignments a ON a.project_id = x.n
 JOIN projects p ON p.id = a.project_id
 WHERE NOT EXISTS (SELECT 1 FROM disputes d WHERE d.subject = CONCAT('Synthetic follow-up dispute ', x.n));
+
+-- Messaging sample data (migration 004) -------------------------------------
+-- Demonstrates private client<->freelancer conversations, read receipts and
+-- unread badges for the coursework walkthrough. Insert-only and idempotent.
+INSERT IGNORE INTO conversations (client_id, freelancer_id, created_at, updated_at)
+SELECT c.id, f.id, '2026-11-20 09:15:00', '2026-11-24 11:05:00'
+FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test'
+WHERE c.email = 'demo.client@example.test';
+
+INSERT IGNORE INTO conversations (client_id, freelancer_id, created_at, updated_at)
+SELECT c.id, f.id, '2026-11-22 14:30:00', '2026-11-27 10:20:00'
+FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test'
+WHERE c.email = 'nethmi.perera@example.test';
+
+INSERT IGNORE INTO conversations (client_id, freelancer_id, created_at, updated_at)
+SELECT c.id, f.id, '2026-11-23 08:45:00', '2026-11-26 16:10:00'
+FROM users c JOIN users f ON f.email = 'sachini.ranasinghe@example.test'
+WHERE c.email = 'demo.client@example.test';
+
+INSERT INTO messages (conversation_id, sender_id, body, read_at, created_at)
+SELECT cv.id, u.id, m.body, m.read_at, m.created_at
+FROM (
+  SELECT 'demo.client@example.test' sender_email, 'Hello! I reviewed your evaluation workflow gig and would like to discuss a classifier audit for our team.' body, NULL read_at, '2026-11-20 09:15:00' created_at
+  UNION ALL SELECT 'demo.freelancer@example.test', 'Thanks for reaching out. I can benchmark the classifier against your labelled set and report per-class precision, recall and calibration.', '2026-11-20 10:02:00', '2026-11-20 10:02:00'
+  UNION ALL SELECT 'demo.client@example.test', 'That sounds right. We can share 2,000 labelled examples and a short brief covering the current baseline.', '2026-11-21 08:40:00', '2026-11-21 09:10:00'
+  UNION ALL SELECT 'demo.freelancer@example.test', 'Perfect. I will prepare a short plan with milestones and send it through this conversation before we start.', '2026-11-24 11:05:00', '2026-11-24 11:05:00'
+) m
+JOIN users u ON u.email = m.sender_email
+JOIN conversations cv
+  ON cv.client_id = (SELECT id FROM users WHERE email = 'demo.client@example.test')
+ AND cv.freelancer_id = (SELECT id FROM users WHERE email = 'demo.freelancer@example.test')
+WHERE NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = cv.id AND x.body = m.body);
+
+INSERT INTO messages (conversation_id, sender_id, body, read_at, created_at)
+SELECT cv.id, u.id, m.body, m.read_at, m.created_at
+FROM (
+  SELECT 'demo.freelancer@example.test' sender_email, 'Hi Nethmi, I have added the retrieval evaluation notes to the shared brief for your review.' body, '2026-11-26 09:00:00' read_at, '2026-11-26 09:00:00' created_at
+  UNION ALL SELECT 'nethmi.perera@example.test', 'Thanks. Could you also include a short section on citation quality before Friday?', NULL, '2026-11-27 10:20:00'
+) m
+JOIN users u ON u.email = m.sender_email
+JOIN conversations cv
+  ON cv.client_id = (SELECT id FROM users WHERE email = 'nethmi.perera@example.test')
+ AND cv.freelancer_id = (SELECT id FROM users WHERE email = 'demo.freelancer@example.test')
+WHERE NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = cv.id AND x.body = m.body);
+
+INSERT INTO messages (conversation_id, sender_id, body, read_at, created_at)
+SELECT cv.id, u.id, m.body, m.read_at, m.created_at
+FROM (
+  SELECT 'demo.client@example.test' sender_email, 'Hello Sachini, are you available to review a Sinhala intent model next week?' body, '2026-11-26 15:00:00' read_at, '2026-11-26 15:00:00' created_at
+  UNION ALL SELECT 'sachini.ranasinghe@example.test', 'Yes, I have capacity from Monday. Send the annotation guide and I will confirm the scope.', NULL, '2026-11-26 16:10:00'
+) m
+JOIN users u ON u.email = m.sender_email
+JOIN conversations cv
+  ON cv.client_id = (SELECT id FROM users WHERE email = 'demo.client@example.test')
+ AND cv.freelancer_id = (SELECT id FROM users WHERE email = 'sachini.ranasinghe@example.test')
+WHERE NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = cv.id AND x.body = m.body);
+
+UPDATE conversations cv
+SET cv.updated_at = COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.conversation_id = cv.id), cv.updated_at)
+WHERE (cv.client_id, cv.freelancer_id) IN (
+  SELECT c.id, f.id FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test' WHERE c.email = 'demo.client@example.test'
+  UNION ALL SELECT c.id, f.id FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test' WHERE c.email = 'nethmi.perera@example.test'
+  UNION ALL SELECT c.id, f.id FROM users c JOIN users f ON f.email = 'sachini.ranasinghe@example.test' WHERE c.email = 'demo.client@example.test'
+);

@@ -6,7 +6,8 @@
 cd "$(dirname "$0")/.." || exit 1
 B=http://localhost:8081
 MYSQL='docker exec aifl-audit-db-audit-1 mysql -uroot -paudit-root-password aifl_audit -N -e'
-J=$(mktemp -d)
+J=${REGRESSION_TMP:-$(mktemp -d)}
+mkdir -p "$J"
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then pass=$((pass+1)); echo "PASS $1 ($2)"; else fail=$((fail+1)); echo "FAIL $1 expected=$3 got=$2"; fi; }
 has() { if echo "$2" | grep -q "$3"; then pass=$((pass+1)); echo "PASS $1"; else fail=$((fail+1)); echo "FAIL $1 missing: $3"; fi; }
@@ -224,7 +225,7 @@ ok "non-owner status change 403" "$(post "$J/freeB.txt" /gigs/$G2/status "csrf=$
 ok "unpublish (PUBLISHED->PAUSED)" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /gigs/$G2)" "status=PAUSED")" 303
 ok "republish (PAUSED->PUBLISHED)" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /gigs/$G2)" "status=PUBLISHED")" 303
 ok "archive with orders allowed" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /gigs/$G2)" "status=ARCHIVED")" 303
-ok "archived cannot republish" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /my/my/gigs)" "status=PUBLISHED")" 422
+ok "archived cannot republish" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /my/gigs)" "status=PUBLISHED")" 422
 ok "archived cannot edit" "$(post "$J/freeA.txt" /gigs/$G2/edit "csrf=$(csrf "$J/freeA.txt" /my/gigs)" "title=X" "description=This description is long enough to pass the fifty character minimum for gig descriptions." "service_id=2" "starting_price=250" "delivery_days=9" "pkg[$PKG2][name]=Basic Plus" "pkg[$PKG2][description]=Updated evaluation report with benchmarks" "pkg[$PKG2][price]=250" "pkg[$PKG2][delivery_days]=9" "pkg[$PKG2][revisions]=3")" 422
 ok "delete gig with orders 422" "$(post "$J/freeA.txt" /gigs/$G2/delete "csrf=$(csrf "$J/freeA.txt" /my/gigs)")" 422
 ok "order survives archive" "$($MYSQL "SELECT COUNT(*) FROM gig_orders WHERE id=$O2;")" 1
@@ -290,15 +291,17 @@ has "freelancer inbox unread" "$(curl -s -b "$J/freeA.txt" $B/messages)" '1 new'
 curl -s -b "$J/freeA.txt" $B/messages/$CV >/dev/null
 ok "reading marks read" "$($MYSQL "SELECT COUNT(*) FROM messages WHERE conversation_id=$CV AND sender_id=$CID AND read_at IS NULL;")" 0
 has "sender sees Read receipt" "$(curl -s -b "$J/client.txt" $B/messages/$CV)" 'Read'
-ok "freelancer replies" "$(post "$J/freeA.txt" /messages/$CV "csrf=$(csrf "$J/freeA.txt" /messages/$CV)" "body=Yes — I benchmark against your labelled set and report per-class metrics.")" 303
+ok "freelancer replies" "$(post "$J/freeA.txt" /messages/$CV "csrf=$(csrf "$J/freeA.txt" /messages/$CV)" "body=Yes - I benchmark against your labelled set and report per-class metrics.")" 303
 ok "outsider read blocked" "$(curl -s -b "$J/freeB.txt" -o /dev/null -w '%{http_code}' $B/messages/$CV)" 404
-ok "outsider send blocked" "$(post "$J/freeB.txt" /messages/$CV "csrf=$(csrf "$J/freeB.txt" /my/my/gigs)" "body=Intruder message")" 403
+ok "outsider send blocked" "$(post "$J/freeB.txt" /messages/$CV "csrf=$(csrf "$J/freeB.txt" /my/gigs)" "body=Intruder message")" 403
 MC0=$($MYSQL "SELECT COUNT(*) FROM messages;")
 ok "invalid CSRF message 403" "$(post "$J/client.txt" /messages/$CV "csrf=invalid-token" "body=Should not be stored")" 403
 ok "no message written on CSRF fail" "$($MYSQL "SELECT COUNT(*) FROM messages;")" "$MC0"
 ok "empty message 422" "$(post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=   ")" 422
 LONG=$(printf 'x%.0s' $(seq 1 2001))
 ok "overlong message 422" "$(post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=$LONG")" 422
+printf 'invalid\x97utf8' > "$J/badutf"
+ok "invalid UTF-8 message 422 (no 500)" "$(curl -s -b "$J/client.txt" -c "$J/client.txt" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$(csrf "$J/client.txt" /messages/$CV)" --data-urlencode "body@$J/badutf" "$B/messages/$CV")" 422
 post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=<script>alert(1)</script>" >/dev/null
 has "message body escaped" "$(curl -s -b "$J/freeA.txt" $B/messages/$CV)" '&lt;script&gt;'
 ok "admin inbox blocked" "$(curl -s -b "$J/admin.txt" -o /dev/null -w '%{http_code}' $B/messages)" 404
@@ -309,7 +312,7 @@ has "orders Actions heading" "$(curl -s -b "$J/client.txt" $B/my/orders)" '<th s
 has "orders filter form" "$(curl -s -b "$J/client.txt" $B/my/orders)" 'name="q"'
 has "assignments Actions heading" "$(curl -s -b "$J/client.txt" $B/my/assignments)" '<th scope="col">Actions</th>'
 has "assignments linked titles" "$(curl -s -b "$J/client.txt" $B/my/assignments)" 'href="/assignments/'
-has "my gigs edit action" "$(curl -s -b "$J/freeA.txt" $B/my/my/gigs)" '/edit'
+has "my gigs edit action" "$(curl -s -b "$J/freeA.txt" $B/my/gigs)" '/edit'
 has "my projects edit-or-open actions" "$(curl -s -b "$J/client.txt" $B/my/projects)" '<th scope="col">Actions</th>'
 has "orders status filter works" "$(curl -s -b "$J/client.txt" "$B/my/orders?status=COMPLETED")" 'Order queue'
 ok "orders search no-match empty state" "$(curl -s -b "$J/client.txt" "$B/my/orders?q=zzz-no-such-gig" | grep -c 'No matching orders')" 1
@@ -319,4 +322,4 @@ $MYSQL "SELECT COUNT(*),COALESCE(SUM(amount),0) FROM payments WHERE assignment_p
 
 echo "RESULT: $pass passed, $fail failed"
 rm -rf "$J"
-[ "$fail" -eq 0 ]
+if [ "$fail" -eq 0 ]; then exit 0; else exit 1; fi
