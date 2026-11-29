@@ -542,65 +542,91 @@ JOIN projects p ON p.id = a.project_id
 WHERE NOT EXISTS (SELECT 1 FROM disputes d WHERE d.subject = CONCAT('Synthetic follow-up dispute ', x.n));
 
 -- Messaging sample data (migration 004) -------------------------------------
--- Demonstrates private client<->freelancer conversations, read receipts and
--- unread badges for the coursework walkthrough. Insert-only and idempotent.
-INSERT IGNORE INTO conversations (client_id, freelancer_id, created_at, updated_at)
-SELECT c.id, f.id, '2026-11-20 09:15:00', '2026-11-24 11:05:00'
-FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test'
-WHERE c.email = 'demo.client@example.test';
+-- 11 private client<->freelancer conversations with 41 messages. Demonstrates
+-- read receipts and unread badges for the coursework walkthrough. Insert-only
+-- and idempotent: re-running adds nothing.
 
 INSERT IGNORE INTO conversations (client_id, freelancer_id, created_at, updated_at)
-SELECT c.id, f.id, '2026-11-22 14:30:00', '2026-11-27 10:20:00'
-FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test'
-WHERE c.email = 'nethmi.perera@example.test';
-
-INSERT IGNORE INTO conversations (client_id, freelancer_id, created_at, updated_at)
-SELECT c.id, f.id, '2026-11-23 08:45:00', '2026-11-26 16:10:00'
-FROM users c JOIN users f ON f.email = 'sachini.ranasinghe@example.test'
-WHERE c.email = 'demo.client@example.test';
+SELECT c.id, f.id, v.created_at, v.updated_at
+FROM (
+  SELECT 'demo.client@example.test' client_email, 'demo.freelancer@example.test' freelancer_email, '2026-11-20 09:15:00' created_at, '2026-11-24 11:05:00' updated_at
+  UNION ALL SELECT 'nethmi.perera@example.test', 'demo.freelancer@example.test', '2026-11-22 14:30:00', '2026-11-27 10:40:00'
+  UNION ALL SELECT 'demo.client@example.test', 'sachini.ranasinghe@example.test', '2026-11-23 08:45:00', '2026-11-26 16:40:00'
+  UNION ALL SELECT 'kasun.jayawardena@example.test', 'dinuka.fernando@example.test', '2026-11-21 10:10:00', '2026-11-25 15:20:00'
+  UNION ALL SELECT 'isuru.wickramasinghe@example.test', 'tharindu.silva@example.test', '2026-11-22 09:05:00', '2026-11-25 11:45:00'
+  UNION ALL SELECT 'dilshan.karunaratne@example.test', 'malsha.gunawardena@example.test', '2026-11-23 13:40:00', '2026-11-26 09:30:00'
+  UNION ALL SELECT 'anjali.de_silva@example.test', 'chamod.perera@example.test', '2026-11-24 08:20:00', '2026-11-26 14:10:00'
+  UNION ALL SELECT 'ravindu.herath@example.test', 'hashini.bandara@example.test', '2026-11-24 16:05:00', '2026-11-27 09:15:00'
+  UNION ALL SELECT 'yashoda.mendis@example.test', 'sahan.ratnayake@example.test', '2026-11-25 11:30:00', '2026-11-27 15:05:00'
+  UNION ALL SELECT 'sulochana.rajapaksha@example.test', 'nuwan.amarasinghe@example.test', '2026-11-26 10:00:00', '2026-11-28 08:40:00'
+  UNION ALL SELECT 'mihiri.abadde@example.test', 'fathima.nazeer@example.test', '2026-11-27 09:45:00', '2026-11-28 16:25:00'
+) v
+JOIN users c ON c.email = v.client_email
+JOIN users f ON f.email = v.freelancer_email;
 
 INSERT INTO messages (conversation_id, sender_id, body, read_at, created_at)
 SELECT cv.id, u.id, m.body, m.read_at, m.created_at
 FROM (
-  SELECT 'demo.client@example.test' sender_email, 'Hello! I reviewed your evaluation workflow gig and would like to discuss a classifier audit for our team.' body, NULL read_at, '2026-11-20 09:15:00' created_at
-  UNION ALL SELECT 'demo.freelancer@example.test', 'Thanks for reaching out. I can benchmark the classifier against your labelled set and report per-class precision, recall and calibration.', '2026-11-20 10:02:00', '2026-11-20 10:02:00'
-  UNION ALL SELECT 'demo.client@example.test', 'That sounds right. We can share 2,000 labelled examples and a short brief covering the current baseline.', '2026-11-21 08:40:00', '2026-11-21 09:10:00'
-  UNION ALL SELECT 'demo.freelancer@example.test', 'Perfect. I will prepare a short plan with milestones and send it through this conversation before we start.', '2026-11-24 11:05:00', '2026-11-24 11:05:00'
+  -- 1: Demo Client <-> Demo Freelancer
+  SELECT 'demo.client@example.test' client_email, 'demo.freelancer@example.test' freelancer_email, 'demo.client@example.test' sender_email, 'Hello! I reviewed your evaluation workflow gig and would like to discuss a classifier audit for our team.' body, '2026-11-20 09:40:00' read_at, '2026-11-20 09:15:00' created_at
+  UNION ALL SELECT 'demo.client@example.test', 'demo.freelancer@example.test', 'demo.freelancer@example.test', 'Thanks for reaching out. I can benchmark the classifier against your labelled set and report per-class precision, recall and calibration.', '2026-11-20 10:05:00', '2026-11-20 10:02:00'
+  UNION ALL SELECT 'demo.client@example.test', 'demo.freelancer@example.test', 'demo.client@example.test', 'That sounds right. We can share 2,000 labelled examples and a short brief covering the current baseline.', '2026-11-21 09:10:00', '2026-11-21 08:40:00'
+  UNION ALL SELECT 'demo.client@example.test', 'demo.freelancer@example.test', 'demo.freelancer@example.test', 'Perfect. I will prepare a short plan with milestones and send it through this conversation before we start.', NULL, '2026-11-24 11:05:00'
+  -- 2: Nethmi Perera <-> Demo Freelancer
+  UNION ALL SELECT 'nethmi.perera@example.test', 'demo.freelancer@example.test', 'demo.freelancer@example.test', 'Hi Nethmi, I have added the retrieval evaluation notes to the shared brief for your review.', '2026-11-26 09:30:00', '2026-11-26 09:00:00'
+  UNION ALL SELECT 'nethmi.perera@example.test', 'demo.freelancer@example.test', 'nethmi.perera@example.test', 'Thanks. Could you also include a short section on citation quality before Friday?', '2026-11-27 10:25:00', '2026-11-27 10:20:00'
+  UNION ALL SELECT 'nethmi.perera@example.test', 'demo.freelancer@example.test', 'demo.freelancer@example.test', 'I can add that. I will send the revised brief on Thursday.', '2026-11-27 10:32:00', '2026-11-27 10:30:00'
+  UNION ALL SELECT 'nethmi.perera@example.test', 'demo.freelancer@example.test', 'nethmi.perera@example.test', 'Perfect, Thursday works. Please flag any assumptions in the rubric.', NULL, '2026-11-27 10:40:00'
+  -- 3: Demo Client <-> Sachini Ranasinghe
+  UNION ALL SELECT 'demo.client@example.test', 'sachini.ranasinghe@example.test', 'demo.client@example.test', 'Hello Sachini, are you available to review a Sinhala intent model next week?', '2026-11-26 15:20:00', '2026-11-26 15:00:00'
+  UNION ALL SELECT 'demo.client@example.test', 'sachini.ranasinghe@example.test', 'sachini.ranasinghe@example.test', 'Yes, I have capacity from Monday. Send the annotation guide and I will confirm the scope.', '2026-11-26 15:50:00', '2026-11-26 15:45:00'
+  UNION ALL SELECT 'demo.client@example.test', 'sachini.ranasinghe@example.test', 'demo.client@example.test', 'Thanks, I will send the annotation guide today.', '2026-11-26 16:20:00', '2026-11-26 16:15:00'
+  UNION ALL SELECT 'demo.client@example.test', 'sachini.ranasinghe@example.test', 'sachini.ranasinghe@example.test', 'Received. I will review it and share a short scope note before Monday.', NULL, '2026-11-26 16:40:00'
+  -- 4: Kasun Jayawardena <-> Dinuka Fernando
+  UNION ALL SELECT 'kasun.jayawardena@example.test', 'dinuka.fernando@example.test', 'kasun.jayawardena@example.test', 'Hi Dinuka, we need help forecasting clinic appointment demand for the next quarter.', '2026-11-21 10:40:00', '2026-11-21 10:10:00'
+  UNION ALL SELECT 'kasun.jayawardena@example.test', 'dinuka.fernando@example.test', 'dinuka.fernando@example.test', 'Happy to help. Do you have at least two years of weekly appointment history?', '2026-11-21 11:15:00', '2026-11-21 11:05:00'
+  UNION ALL SELECT 'kasun.jayawardena@example.test', 'dinuka.fernando@example.test', 'kasun.jayawardena@example.test', 'Yes, about three years, exported as CSV with holiday markers.', '2026-11-25 15:10:00', '2026-11-25 15:00:00'
+  UNION ALL SELECT 'kasun.jayawardena@example.test', 'dinuka.fernando@example.test', 'dinuka.fernando@example.test', 'That works. I will propose a baseline and a simple monitoring view by Wednesday.', NULL, '2026-11-25 15:20:00'
+  -- 5: Isuru Wickramasinghe <-> Tharindu Silva
+  UNION ALL SELECT 'isuru.wickramasinghe@example.test', 'tharindu.silva@example.test', 'isuru.wickramasinghe@example.test', 'We are getting too many low-quality product photos in our listings.', '2026-11-22 09:35:00', '2026-11-22 09:05:00'
+  UNION ALL SELECT 'isuru.wickramasinghe@example.test', 'tharindu.silva@example.test', 'tharindu.silva@example.test', 'I can build a quality check that flags blur, glare and poor framing.', '2026-11-22 10:10:00', '2026-11-22 10:00:00'
+  UNION ALL SELECT 'isuru.wickramasinghe@example.test', 'tharindu.silva@example.test', 'isuru.wickramasinghe@example.test', 'That sounds ideal. Can it return a short reason for each rejection?', '2026-11-25 11:30:00', '2026-11-25 11:20:00'
+  UNION ALL SELECT 'isuru.wickramasinghe@example.test', 'tharindu.silva@example.test', 'tharindu.silva@example.test', 'Yes, each flag will include a reason code and a confidence score.', NULL, '2026-11-25 11:45:00'
+  -- 6: Dilshan Karunaratne <-> Malsha Gunawardena
+  UNION ALL SELECT 'dilshan.karunaratne@example.test', 'malsha.gunawardena@example.test', 'dilshan.karunaratne@example.test', 'Malsha, do you have experience with Sinhala customer-support transcripts?', '2026-11-23 14:10:00', '2026-11-23 13:40:00'
+  UNION ALL SELECT 'dilshan.karunaratne@example.test', 'malsha.gunawardena@example.test', 'malsha.gunawardena@example.test', 'Yes, I have annotated about 5,000 support conversations in Sinhala and English.', '2026-11-23 15:00:00', '2026-11-23 14:50:00'
+  UNION ALL SELECT 'dilshan.karunaratne@example.test', 'malsha.gunawardena@example.test', 'dilshan.karunaratne@example.test', 'Great. Could you share a short sample of your annotation guidelines?', NULL, '2026-11-26 09:30:00'
+  -- 7: Anjali de Silva <-> Chamod Perera
+  UNION ALL SELECT 'anjali.de_silva@example.test', 'chamod.perera@example.test', 'anjali.de_silva@example.test', 'We are evaluating an AI tutor and need help designing a test set.', '2026-11-24 08:50:00', '2026-11-24 08:20:00'
+  UNION ALL SELECT 'anjali.de_silva@example.test', 'chamod.perera@example.test', 'chamod.perera@example.test', 'I can cover helpfulness, factuality and safe-response checks.', '2026-11-24 09:25:00', '2026-11-24 09:15:00'
+  UNION ALL SELECT 'anjali.de_silva@example.test', 'chamod.perera@example.test', 'anjali.de_silva@example.test', 'Please include examples that students commonly ask about.', '2026-11-26 13:55:00', '2026-11-26 13:45:00'
+  UNION ALL SELECT 'anjali.de_silva@example.test', 'chamod.perera@example.test', 'chamod.perera@example.test', 'Will do. I will draft 120 prompts across five subject areas.', NULL, '2026-11-26 14:10:00'
+  -- 8: Ravindu Herath <-> Hashini Bandara
+  UNION ALL SELECT 'ravindu.herath@example.test', 'hashini.bandara@example.test', 'ravindu.herath@example.test', 'Hashini, we need a review of our product description generator.', '2026-11-24 16:35:00', '2026-11-24 16:05:00'
+  UNION ALL SELECT 'ravindu.herath@example.test', 'hashini.bandara@example.test', 'hashini.bandara@example.test', 'I can audit 50 outputs for accuracy, tone and missing details.', '2026-11-24 17:10:00', '2026-11-24 17:00:00'
+  UNION ALL SELECT 'ravindu.herath@example.test', 'hashini.bandara@example.test', 'ravindu.herath@example.test', 'Perfect. When can you start?', NULL, '2026-11-27 09:15:00'
+  -- 9: Yashoda Mendis <-> Sahan Ratnayake
+  UNION ALL SELECT 'yashoda.mendis@example.test', 'sahan.ratnayake@example.test', 'yashoda.mendis@example.test', 'Hello Sahan, we need a sentiment model for Sinhala social media comments.', '2026-11-25 12:00:00', '2026-11-25 11:30:00'
+  UNION ALL SELECT 'yashoda.mendis@example.test', 'sahan.ratnayake@example.test', 'sahan.ratnayake@example.test', 'I have worked with similar data. How many comments are in the first batch?', '2026-11-25 12:30:00', '2026-11-25 12:20:00'
+  UNION ALL SELECT 'yashoda.mendis@example.test', 'sahan.ratnayake@example.test', 'yashoda.mendis@example.test', 'About 8,000 comments, with emojis and mixed English.', '2026-11-27 14:50:00', '2026-11-27 14:40:00'
+  UNION ALL SELECT 'yashoda.mendis@example.test', 'sahan.ratnayake@example.test', 'sahan.ratnayake@example.test', 'I will prepare a cleaning plan and a label taxonomy for your review.', NULL, '2026-11-27 15:05:00'
+  -- 10: Sulochana Rajapaksha <-> Nuwan Amarasinghe
+  UNION ALL SELECT 'sulochana.rajapaksha@example.test', 'nuwan.amarasinghe@example.test', 'sulochana.rajapaksha@example.test', 'Nuwan, can you help us build a simple RAG prototype over our policy documents?', '2026-11-26 10:30:00', '2026-11-26 10:00:00'
+  UNION ALL SELECT 'sulochana.rajapaksha@example.test', 'nuwan.amarasinghe@example.test', 'nuwan.amarasinghe@example.test', 'Yes. I will start with retrieval quality and citation accuracy.', '2026-11-26 11:05:00', '2026-11-26 10:55:00'
+  UNION ALL SELECT 'sulochana.rajapaksha@example.test', 'nuwan.amarasinghe@example.test', 'sulochana.rajapaksha@example.test', 'That is exactly what we need. Please send a short plan.', NULL, '2026-11-28 08:40:00'
+  -- 11: Mihiri Abeydeera <-> Fathima Nazeer
+  UNION ALL SELECT 'mihiri.abadde@example.test', 'fathima.nazeer@example.test', 'mihiri.abadde@example.test', 'Fathima, we need a speech-to-text evaluation for a Sinhala call-centre pilot.', '2026-11-27 10:15:00', '2026-11-27 09:45:00'
+  UNION ALL SELECT 'mihiri.abadde@example.test', 'fathima.nazeer@example.test', 'fathima.nazeer@example.test', 'I can measure word error rate and review the most common failure cases.', '2026-11-27 11:00:00', '2026-11-27 10:50:00'
+  UNION ALL SELECT 'mihiri.abadde@example.test', 'fathima.nazeer@example.test', 'mihiri.abadde@example.test', 'Great. The pilot has about 20 hours of recorded calls.', '2026-11-28 15:55:00', '2026-11-28 15:45:00'
+  UNION ALL SELECT 'mihiri.abadde@example.test', 'fathima.nazeer@example.test', 'fathima.nazeer@example.test', 'I will prepare a sampling plan and a scoring template this week.', NULL, '2026-11-28 16:25:00'
 ) m
+JOIN users cu ON cu.email = m.client_email
+JOIN users fu ON fu.email = m.freelancer_email
+JOIN conversations cv ON cv.client_id = cu.id AND cv.freelancer_id = fu.id
 JOIN users u ON u.email = m.sender_email
-JOIN conversations cv
-  ON cv.client_id = (SELECT id FROM users WHERE email = 'demo.client@example.test')
- AND cv.freelancer_id = (SELECT id FROM users WHERE email = 'demo.freelancer@example.test')
-WHERE NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = cv.id AND x.body = m.body);
-
-INSERT INTO messages (conversation_id, sender_id, body, read_at, created_at)
-SELECT cv.id, u.id, m.body, m.read_at, m.created_at
-FROM (
-  SELECT 'demo.freelancer@example.test' sender_email, 'Hi Nethmi, I have added the retrieval evaluation notes to the shared brief for your review.' body, '2026-11-26 09:00:00' read_at, '2026-11-26 09:00:00' created_at
-  UNION ALL SELECT 'nethmi.perera@example.test', 'Thanks. Could you also include a short section on citation quality before Friday?', NULL, '2026-11-27 10:20:00'
-) m
-JOIN users u ON u.email = m.sender_email
-JOIN conversations cv
-  ON cv.client_id = (SELECT id FROM users WHERE email = 'nethmi.perera@example.test')
- AND cv.freelancer_id = (SELECT id FROM users WHERE email = 'demo.freelancer@example.test')
-WHERE NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = cv.id AND x.body = m.body);
-
-INSERT INTO messages (conversation_id, sender_id, body, read_at, created_at)
-SELECT cv.id, u.id, m.body, m.read_at, m.created_at
-FROM (
-  SELECT 'demo.client@example.test' sender_email, 'Hello Sachini, are you available to review a Sinhala intent model next week?' body, '2026-11-26 15:00:00' read_at, '2026-11-26 15:00:00' created_at
-  UNION ALL SELECT 'sachini.ranasinghe@example.test', 'Yes, I have capacity from Monday. Send the annotation guide and I will confirm the scope.', NULL, '2026-11-26 16:10:00'
-) m
-JOIN users u ON u.email = m.sender_email
-JOIN conversations cv
-  ON cv.client_id = (SELECT id FROM users WHERE email = 'demo.client@example.test')
- AND cv.freelancer_id = (SELECT id FROM users WHERE email = 'sachini.ranasinghe@example.test')
 WHERE NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = cv.id AND x.body = m.body);
 
 UPDATE conversations cv
-SET cv.updated_at = COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.conversation_id = cv.id), cv.updated_at)
-WHERE (cv.client_id, cv.freelancer_id) IN (
-  SELECT c.id, f.id FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test' WHERE c.email = 'demo.client@example.test'
-  UNION ALL SELECT c.id, f.id FROM users c JOIN users f ON f.email = 'demo.freelancer@example.test' WHERE c.email = 'nethmi.perera@example.test'
-  UNION ALL SELECT c.id, f.id FROM users c JOIN users f ON f.email = 'sachini.ranasinghe@example.test' WHERE c.email = 'demo.client@example.test'
-);
+JOIN (SELECT conversation_id, MAX(created_at) last_at FROM messages GROUP BY conversation_id) m
+  ON m.conversation_id = cv.id
+SET cv.updated_at = m.last_at;
