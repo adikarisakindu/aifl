@@ -75,21 +75,6 @@ function verify_csrf(): void
 }
 
 /**
- * True once migration 003 has added payments.gig_order_id to this database.
- * Both stacks mount the same code, so the live app must keep working until
- * its migration is approved. Remove this guard after the live migration.
- */
-function gig_payments_enabled(): bool
-{
-    static $enabled = null;
-    if ($enabled === null) {
-        $stmt = app_db()->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payments' AND COLUMN_NAME = 'gig_order_id'");
-        $enabled = (int) $stmt->fetchColumn() > 0;
-    }
-    return $enabled;
-}
-
-/**
  * Cache-busting URL for a file under public/assets.
  * Uses the file's modification time so a CSS edit is always visible to browsers
  * that previously cached the same query string.

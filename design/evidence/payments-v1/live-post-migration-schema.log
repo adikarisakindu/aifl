@@ -1,0 +1,52 @@
+*************************** 1. row ***************************
+       Table: payments
+Create Table: CREATE TABLE `payments` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `assignment_project_id` bigint unsigned DEFAULT NULL,
+  `gig_order_id` bigint unsigned DEFAULT NULL,
+  `reference` char(36) NOT NULL,
+  `amount` decimal(11,2) NOT NULL,
+  `memo` varchar(250) DEFAULT NULL,
+  `status` varchar(16) NOT NULL DEFAULT 'SUBMITTED',
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `decided_by_user_id` bigint unsigned DEFAULT NULL,
+  `decided_at` datetime(6) DEFAULT NULL,
+  `decision_reason` varchar(500) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_payments_reference` (`reference`),
+  KEY `ix_payments_assignment` (`assignment_project_id`,`status`,`id`),
+  KEY `ix_payments_status` (`status`,`decided_at`,`id`),
+  KEY `ix_payments_created` (`created_at`,`id`),
+  KEY `fk_payments_decider` (`decided_by_user_id`),
+  KEY `ix_payments_gig` (`gig_order_id`,`status`,`id`),
+  CONSTRAINT `fk_payments_assignment` FOREIGN KEY (`assignment_project_id`) REFERENCES `assignments` (`project_id`),
+  CONSTRAINT `fk_payments_decider` FOREIGN KEY (`decided_by_user_id`) REFERENCES `users` (`id`),
+  CONSTRAINT `fk_payments_gig_order` FOREIGN KEY (`gig_order_id`) REFERENCES `gig_orders` (`id`),
+  CONSTRAINT `chk_payments_amount` CHECK (((`amount` > 0) and (`amount` <= 999999999.99))),
+  CONSTRAINT `chk_payments_decision` CHECK ((((`status` = _utf8mb4'SUBMITTED') and (`decided_by_user_id` is null) and (`decided_at` is null) and (`decision_reason` is null)) or ((`status` = _utf8mb4'CONFIRMED') and (`decided_by_user_id` is not null) and (`decided_at` is not null) and (`decision_reason` is null)) or ((`status` = _utf8mb4'REJECTED') and (`decided_by_user_id` is not null) and (`decided_at` is not null) and (`decision_reason` is not null) and (char_length(trim(`decision_reason`)) > 0)))),
+  CONSTRAINT `chk_payments_single_target` CHECK (((`assignment_project_id` is null) <> (`gig_order_id` is null))),
+  CONSTRAINT `chk_payments_status` CHECK ((`status` in (_utf8mb4'SUBMITTED',_utf8mb4'CONFIRMED',_utf8mb4'REJECTED')))
+) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+gig_order_id	agreed_total	confirmed_total	pending_total	outstanding	available_to_submit	payment_status
+1	250.00	0.00	0.00	250.00	250.00	UNPAID
+2	950.00	0.00	0.00	950.00	950.00	UNPAID
+3	250.00	0.00	0.00	250.00	250.00	UNPAID
+CONSTRAINT_NAME	CONSTRAINT_TYPE
+PRIMARY	PRIMARY KEY
+uq_payments_reference	UNIQUE
+fk_payments_assignment	FOREIGN KEY
+fk_payments_decider	FOREIGN KEY
+fk_payments_gig_order	FOREIGN KEY
+chk_payments_amount	CHECK
+chk_payments_decision	CHECK
+chk_payments_single_target	CHECK
+chk_payments_status	CHECK
+ROUTINE_NAME
+fn_freelancer_rating
+fn_platform_fee
+sp_accept_proposal
+sp_create_project
+sp_decide_payment
+sp_payment_revenue_report
+preserved_payments
+12/5925.00

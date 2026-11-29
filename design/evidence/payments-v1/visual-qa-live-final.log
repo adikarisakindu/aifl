@@ -1,0 +1,67 @@
+AIFL regression harness (read-only)
+Target: http://localhost:8080
+
+Signing in...
+Sessions established for anon, client, freelancer, admin, manager.
+
+  PASS  [anon      ] /                                  200
+  PASS  [anon      ] /login                             200
+  PASS  [anon      ] /register                          200
+  PASS  [anon      ] /healthz                           200
+  PASS  [anon      ] /dashboard                         303
+  PASS  [anon      ] /projects                          303
+  PASS  [anon      ] /no-such-page                      303
+
+CSRF contract
+  PASS  [csrf      ] forged token -> 403 rejection page
+  PASS  [csrf      ] forged token did not authenticate
+  PASS  [client    ] /dashboard                         200
+  PASS  [client    ] /my/projects                       200
+  PASS  [client    ] /projects                          200
+  PASS  [client    ] /freelancers                       200
+  PASS  [client    ] /gigs                              200
+  PASS  [client    ] /my/assignments                    200
+  PASS  [client    ] /my/payments                       200
+  PASS  [client    ] /my/orders                         200
+  PASS  [client    ] /profile                           200
+  PASS  [client    ] /projects/new                      200
+  PASS  [client    ] /my/gigs                           404
+  PASS  [client    ] /gigs/new                          404
+  PASS  [client    ] /admin/accounts                    404
+  PASS  [client    ] /reports                           404
+  PASS  [freelancer] /dashboard                         200
+  PASS  [freelancer] /my/gigs                           200
+  PASS  [freelancer] /gigs/new                          200
+  PASS  [freelancer] /profile                           200
+  PASS  [freelancer] /my/assignments                    200
+  PASS  [freelancer] /my/projects                       404
+  PASS  [freelancer] /projects/new                      403
+  PASS  [freelancer] /admin/activity                    404
+  PASS  [freelancer] /reports                           404
+  PASS  [admin     ] /admin/accounts                    200
+  PASS  [admin     ] /admin/activity                    200
+  PASS  [admin     ] /admin/services                    200
+  PASS  [admin     ] /admin/skills                      200
+  PASS  [admin     ] /admin/payments                    200
+  PASS  [admin     ] /admin/disputes                    200
+  PASS  [admin     ] /admin/announcements               200
+  PASS  [admin     ] /reports                           200
+  PASS  [admin     ] /admin/activity                    200
+  PASS  [admin     ] /profile                           200
+  PASS  [admin     ] /my/projects                       404
+  PASS  [admin     ] /my/gigs                           404
+  PASS  [manager   ] /dashboard                         200
+  PASS  [manager   ] /reports                           200
+  PASS  [manager   ] /admin/accounts                    404
+  PASS  [client    ] /logout                            404
+  PASS  [client    ] /no-such-page                      404
+
+Assets
+  PASS  [assets    ] /assets/app.css                   200
+  PASS  [assets    ] /favicon.svg                       200
+  PASS  [assets    ] /assets/brand-glyph.svg             200
+  PASS  [assets    ] marketing/site.css cache version = 1795854782
+  PASS  [assets    ] inter-var.woff2 deployed and served
+
+Checks: 54  Failures: 0
+RESULT: PASS

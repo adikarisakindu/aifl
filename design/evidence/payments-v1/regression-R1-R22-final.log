@@ -1,0 +1,134 @@
+--- R1 proposal resubmission + atomicity ---
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS publish (303)
+PASS A submit (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS A withdraw (303)
+PASS A resubmit (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS resubmitted row SUBMITTED with new bid (SUBMITTED/320.00)
+PASS duplicate active blocked
+PASS budget validation on resubmit
+PASS B submit (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS client accepts B (303)
+PASS race: resubmit after assignment blocked
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS A row still WITHDRAWN (WITHDRAWN)
+PASS withdraw accepted proposal 409 (409)
+--- R2 CSRF no-write ---
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS invalid CSRF status (403)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS no project written (15)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS payments unchanged after rejected (10/5525.00)
+--- R3 project lifecycle (B) ---
+PASS start (303)
+PASS submit (303)
+PASS revisions (303)
+PASS resubmit delivery (303)
+PASS complete (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS project COMPLETED (COMPLETED)
+--- R4 gig lifecycle + R5-R8 gig payments ---
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS payment before completion 403 (403)
+PASS order start (303)
+PASS order deliver (303)
+PASS order revision (303)
+PASS order redeliver (303)
+PASS order complete (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS no auto payment on completion (0)
+PASS gig payment submit (303)
+PASS replay idempotent (303)
+PASS replay conflict 409 (409)
+PASS over-cap 422 (422)
+PASS freelancer cannot pay 403 (403)
+PASS invalid CSRF gig payment 403 (403)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS admin confirm gig payment (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS gig view PAID (150.00/0.00/PAID)
+PASS R18 full-balance replay after confirm (303)
+PASS R19 cross-target reference conflict (409)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS R20 project overflow 422 (422)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS R20 payments unchanged after overflow (11/5675.00)
+--- R9 project payment + rejection rules ---
+PASS project payment submit (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS admin reject with reason (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS trigger blocks reason-less rejection
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS trigger blocks decided-payment mutation
+--- R11 XOR / FK integrity probes ---
+PASS XOR both targets blocked
+PASS XOR no target blocked
+PASS gig FK enforced
+--- R12 reviews ---
+PASS client review (303)
+PASS freelancer review (303)
+PASS duplicate review 409 (409)
+--- R13/R14 reports and ledgers ---
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS procedure == direct query
+PASS manager page shows gig-inclusive volume
+PASS client ledger has gig panel
+PASS freelancer ledger has gig panel
+PASS admin queue lists gig payment
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS R21 client breakdown volume exact
+PASS R21 freelancer breakdown volume exact
+--- R15 role isolation ---
+PASS freelancer create project 403 (403)
+PASS manager admin confirm 404 (404)
+PASS guest dashboard redirect (303)
+--- R22 genuine concurrency ---
+PASS concurrent identical replay both 303 (303/303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS single row per reference (1)
+PASS concurrent same-ref conflict pair (303,409,)
+PASS concurrent full-balance pair capped (303,422,)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS race round 1 publish (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS race round 1 invariant (project=ASSIGNED proposalA=REJECTED)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS race round 2 publish (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS race round 2 invariant (project=ASSIGNED proposalA=REJECTED)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS race round 3 publish (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS race round 3 invariant (project=ASSIGNED proposalA=REJECTED)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS double resubmit publish (303)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS double resubmit codes (200,303,)
+mysql: [Warning] Using a password on the command line interface can be insecure.
+PASS single submitted row after double resubmit (1)
+--- R17 seeded project payments preserved ---
+mysql: [Warning] Using a password on the command line interface can be insecure.
+seeded project payments (count,sum): 10	5525.00
+RESULT: 73 passed, 0 failed
