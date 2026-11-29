@@ -75,6 +75,21 @@ function verify_csrf(): void
 }
 
 /**
+ * True once migration 004 has created the messaging tables in this database.
+ * Deployment-order guard: both compose stacks mount the same source, so the
+ * live app must keep working until its migration is approved. Remove after.
+ */
+function messaging_enabled(): bool
+{
+    static $enabled = null;
+    if ($enabled === null) {
+        $stmt = app_db()->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'conversations'");
+        $enabled = (int) $stmt->fetchColumn() > 0;
+    }
+    return $enabled;
+}
+
+/**
  * Cache-busting URL for a file under public/assets.
  * Uses the file's modification time so a CSS edit is always visible to browsers
  * that previously cached the same query string.
@@ -243,7 +258,7 @@ function aifl_decorate_status_badges(string $html): string
  */
 function aifl_nav_model(string $role): array
 {
-    return match ($role) {
+    $groups = match ($role) {
         'CLIENT' => [
             'Workspace' => [
                 ['Overview', '/dashboard', 'dashboard'],
@@ -302,6 +317,11 @@ function aifl_nav_model(string $role): array
         ],
         default => [],
     };
+    if (messaging_enabled()) {
+        if ($role === 'CLIENT') { $groups['Work'][] = ['Messages', '/messages', 'mail']; }
+        if ($role === 'FREELANCER') { $groups['Deliver'][] = ['Messages', '/messages', 'mail']; }
+    }
+    return $groups;
 }
 
 function aifl_current_path(): string

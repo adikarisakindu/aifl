@@ -1,5 +1,5 @@
 #!/bin/bash
-# Final regression suite R1-R22 (see design/IMPLEMENTATION-GUIDE.md §5).
+# Final regression suite R1-R26 (see design/IMPLEMENTATION-GUIDE.md §5).
 # Runs ONLY against the isolated audit stack: localhost:8081 / aifl_audit.
 # Run AFTER implementing guide §1-§4 and applying db/migrations/003_gig_payments.sql to the audit DB.
 # Usage: bash scripts/regression-final.sh   (from repo root; requires docker + curl)
@@ -199,6 +199,120 @@ post "$J/freeA.txt" /projects/$PR2/proposals "csrf=$Tf" "cover_note=$NOTE" "bid_
 wait $p
 ok "double resubmit codes" "$(printf '%s\n%s\n' "$(cat "$J/c1")" "$(cat "$J/c2")" | sort | tr '\n' ',')" "200,303,"
 ok "single submitted row after double resubmit" "$($MYSQL "SELECT COUNT(*) FROM proposals WHERE project_id=$PR2 AND status='SUBMITTED';")" 1
+
+echo "--- R23 gig edit / ownership / archive / delete ---"
+T=$(csrf "$J/freeA.txt" /gigs/new)
+post "$J/freeA.txt" /gigs "csrf=$T" "title=Mgmt regression gig" "description=I will evaluate your AI model with a structured benchmark suite, error analysis and a written report your team can act on." "service_id=1" "starting_price=150" "delivery_days=5" "basic_description=Core evaluation report" "basic_price=150" "basic_days=5" >/dev/null
+G2=$($MYSQL "SELECT id FROM gigs WHERE title='Mgmt regression gig' ORDER BY id DESC LIMIT 1;")
+PKG2=$($MYSQL "SELECT id FROM gig_packages WHERE gig_id=$G2 LIMIT 1;")
+ok "owner edit page 200" "$(curl -s -b "$J/freeA.txt" -o /dev/null -w '%{http_code}' $B/gigs/$G2/edit)" 200
+ok "non-owner edit page 403" "$(curl -s -b "$J/freeB.txt" -o /dev/null -w '%{http_code}' $B/gigs/$G2/edit)" 403
+ok "non-owner edit POST 403" "$(post "$J/freeB.txt" /gigs/$G2/edit "csrf=$(csrf "$J/freeB.txt" /my/gigs)" "title=Hijacked" "description=This description is long enough to pass the fifty character minimum for gig descriptions." "service_id=1" "starting_price=150" "delivery_days=5" "pkg[$PKG2][name]=Basic" "pkg[$PKG2][description]=Core evaluation report" "pkg[$PKG2][price]=150" "pkg[$PKG2][delivery_days]=5" "pkg[$PKG2][revisions]=1")" 403
+T=$(csrf "$J/freeA.txt" /gigs/$G2/edit)
+ok "owner edit save" "$(post "$J/freeA.txt" /gigs/$G2/edit "csrf=$T" "title=Mgmt regression gig v2" "description=I will evaluate your AI model with a structured benchmark suite, error analysis and a written report your team can act on." "service_id=2" "starting_price=180" "delivery_days=6" "pkg[$PKG2][name]=Basic Plus" "pkg[$PKG2][description]=Updated evaluation report with benchmarks" "pkg[$PKG2][price]=180" "pkg[$PKG2][delivery_days]=6" "pkg[$PKG2][revisions]=3")" 303
+ok "gig fields updated" "$($MYSQL "SELECT CONCAT(title,'/',service_id,'/',starting_price,'/',delivery_days) FROM gigs WHERE id=$G2;")" "Mgmt regression gig v2/2/180.00/6"
+ok "package updated" "$($MYSQL "SELECT CONCAT(name,'/',price,'/',delivery_days,'/',revisions) FROM gig_packages WHERE id=$PKG2;")" "Basic Plus/180.00/6/3"
+T=$(csrf "$J/freeA.txt" /gigs/$G2/edit)
+ok "short description edit 422" "$(post "$J/freeA.txt" /gigs/$G2/edit "csrf=$T" "title=Mgmt regression gig v2" "description=Too short" "service_id=2" "starting_price=180" "delivery_days=6" "pkg[$PKG2][name]=Basic Plus" "pkg[$PKG2][description]=Updated evaluation report with benchmarks" "pkg[$PKG2][price]=180" "pkg[$PKG2][delivery_days]=6" "pkg[$PKG2][revisions]=3")" 422
+post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /gigs/$G2)" "status=PUBLISHED" >/dev/null
+post "$J/client.txt" /gigs/$G2/order "csrf=$(csrf "$J/client.txt" /gigs/$G2)" "package_id=$PKG2" "requirements=Please evaluate the supplied classifier and return a written report with metrics." >/dev/null
+O2=$($MYSQL "SELECT id FROM gig_orders WHERE gig_id=$G2 ORDER BY id DESC LIMIT 1;")
+T=$(csrf "$J/freeA.txt" /gigs/$G2/edit)
+post "$J/freeA.txt" /gigs/$G2/edit "csrf=$T" "title=Mgmt regression gig v3" "description=I will evaluate your AI model with a structured benchmark suite, error analysis and a written report your team can act on." "service_id=2" "starting_price=250" "delivery_days=9" "pkg[$PKG2][name]=Basic Plus" "pkg[$PKG2][description]=Updated evaluation report with benchmarks" "pkg[$PKG2][price]=250" "pkg[$PKG2][delivery_days]=9" "pkg[$PKG2][revisions]=3" >/dev/null
+ok "existing order keeps agreed terms" "$($MYSQL "SELECT CONCAT(agreed_price,'/',delivery_days) FROM gig_orders WHERE id=$O2;")" "180.00/6"
+ok "non-owner status change 403" "$(post "$J/freeB.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeB.txt" /my/gigs)" "status=PAUSED")" 403
+ok "unpublish (PUBLISHED->PAUSED)" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /gigs/$G2)" "status=PAUSED")" 303
+ok "republish (PAUSED->PUBLISHED)" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /gigs/$G2)" "status=PUBLISHED")" 303
+ok "archive with orders allowed" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /gigs/$G2)" "status=ARCHIVED")" 303
+ok "archived cannot republish" "$(post "$J/freeA.txt" /gigs/$G2/status "csrf=$(csrf "$J/freeA.txt" /my/my/gigs)" "status=PUBLISHED")" 422
+ok "archived cannot edit" "$(post "$J/freeA.txt" /gigs/$G2/edit "csrf=$(csrf "$J/freeA.txt" /my/gigs)" "title=X" "description=This description is long enough to pass the fifty character minimum for gig descriptions." "service_id=2" "starting_price=250" "delivery_days=9" "pkg[$PKG2][name]=Basic Plus" "pkg[$PKG2][description]=Updated evaluation report with benchmarks" "pkg[$PKG2][price]=250" "pkg[$PKG2][delivery_days]=9" "pkg[$PKG2][revisions]=3")" 422
+ok "delete gig with orders 422" "$(post "$J/freeA.txt" /gigs/$G2/delete "csrf=$(csrf "$J/freeA.txt" /my/gigs)")" 422
+ok "order survives archive" "$($MYSQL "SELECT COUNT(*) FROM gig_orders WHERE id=$O2;")" 1
+T=$(csrf "$J/freeA.txt" /gigs/new)
+post "$J/freeA.txt" /gigs "csrf=$T" "title=Mgmt delete gig" "description=I will evaluate your AI model with a structured benchmark suite, error analysis and a written report your team can act on." "service_id=1" "starting_price=100" "delivery_days=5" "basic_description=Core evaluation report" "basic_price=100" "basic_days=5" >/dev/null
+G3=$($MYSQL "SELECT id FROM gigs WHERE title='Mgmt delete gig' ORDER BY id DESC LIMIT 1;")
+ok "non-owner delete 403" "$(post "$J/freeB.txt" /gigs/$G3/delete "csrf=$(csrf "$J/freeB.txt" /my/gigs)")" 403
+ok "eligible draft delete" "$(post "$J/freeA.txt" /gigs/$G3/delete "csrf=$(csrf "$J/freeA.txt" /my/gigs)")" 303
+ok "draft gig removed" "$($MYSQL "SELECT COUNT(*) FROM gigs WHERE id=$G3;")" 0
+ok "draft packages removed" "$($MYSQL "SELECT COUNT(*) FROM gig_packages WHERE gig_id=$G3;")" 0
+
+echo "--- R24 project edit / cancel / delete ---"
+T=$(csrf "$J/client.txt" /projects/new)
+post "$J/client.txt" /projects "csrf=$T" "title=Mgmt project edit" "description=Management regression project created on the isolated audit database only." "service_id=1" "budget_min=200" "budget_max=400" "target_date=2026-12-20" >/dev/null
+PE=$($MYSQL "SELECT id FROM projects WHERE title='Mgmt project edit' ORDER BY id DESC LIMIT 1;")
+T=$(csrf "$J/client.txt" /projects/$PE/edit)
+ok "draft edit save" "$(post "$J/client.txt" /projects/$PE/edit "csrf=$T" "title=Mgmt project edit v2" "description=Updated management regression description on the isolated audit database only." "service_id=2" "budget_min=250" "budget_max=450" "target_date=2026-12-25")" 303
+ok "draft fields updated" "$($MYSQL "SELECT CONCAT(title,'/',service_id,'/',budget_min,'/',budget_max,'/',target_date) FROM projects WHERE id=$PE;")" "Mgmt project edit v2/2/250.00/450.00/2026-12-25"
+ok "freelancer edit blocked" "$(curl -s -b "$J/freeB.txt" -o /dev/null -w '%{http_code}' $B/projects/$PE/edit)" 404
+T=$(csrf "$J/client.txt" /projects/$PE/edit)
+ok "invalid budget edit 422" "$(post "$J/client.txt" /projects/$PE/edit "csrf=$T" "title=Mgmt project edit v2" "description=Updated management regression description on the isolated audit database only." "service_id=2" "budget_min=500" "budget_max=450" "target_date=2026-12-25")" 422
+T=$(csrf "$J/client.txt" /projects/$PE); post "$J/client.txt" /projects/$PE/requirements/add "csrf=$T" "requirement_text=Deliver a labelled evaluation report with reproducible steps." >/dev/null
+T=$(csrf "$J/client.txt" /projects/$PE); post "$J/client.txt" /projects/$PE/skills/add "csrf=$T" "skill_id=1" >/dev/null
+T=$(csrf "$J/client.txt" /projects/$PE); post "$J/client.txt" /projects/$PE/publish "csrf=$T" >/dev/null
+T=$(csrf "$J/client.txt" /projects/$PE/edit)
+ok "OPEN without proposals editable" "$(post "$J/client.txt" /projects/$PE/edit "csrf=$T" "title=Mgmt project edit v3" "description=Updated management regression description on the isolated audit database only." "service_id=2" "budget_min=250" "budget_max=450" "target_date=2026-12-25")" 303
+T=$(csrf "$J/freeA.txt" /projects/$PE); post "$J/freeA.txt" /projects/$PE/proposals "csrf=$T" "cover_note=$NOTE" "bid_amount=300" "estimated_days=7" >/dev/null
+T=$(csrf "$J/client.txt" /projects/$PE/edit)
+ok "OPEN with active proposals locked" "$(post "$J/client.txt" /projects/$PE/edit "csrf=$T" "title=Silent change" "description=Updated management regression description on the isolated audit database only." "service_id=2" "budget_min=250" "budget_max=450" "target_date=2026-12-25")" 422
+T=$(csrf "$J/client.txt" /projects/$PE)
+ok "requirements locked with proposals" "$(post "$J/client.txt" /projects/$PE/requirements/add "csrf=$T" "requirement_text=Sneaky extra requirement.")" 422
+PC0=$($MYSQL "SELECT COUNT(*) FROM proposals WHERE project_id=$PE;")
+ok "cancel OPEN with proposals" "$(post "$J/client.txt" /projects/$PE/cancel "csrf=$(csrf "$J/client.txt" /projects/$PE)")" 303
+ok "project CANCELLED" "$($MYSQL "SELECT status FROM projects WHERE id=$PE;")" "CANCELLED"
+ok "cancel history recorded" "$($MYSQL "SELECT COUNT(*) FROM project_status_history WHERE project_id=$PE AND to_status='CANCELLED';")" 1
+ok "proposals preserved on cancel" "$($MYSQL "SELECT COUNT(*) FROM proposals WHERE project_id=$PE;")" "$PC0"
+ok "cancelled edit blocked" "$(post "$J/client.txt" /projects/$PE/edit "csrf=$(csrf "$J/client.txt" /my/projects)" "title=X" "description=Updated management regression description on the isolated audit database only." "service_id=2" "budget_min=250" "budget_max=450")" 422
+ok "assigned/completed project cancel blocked" "$(post "$J/client.txt" /projects/$P/cancel "csrf=$(csrf "$J/client.txt" /my/projects)")" 422
+ok "completed project edit blocked" "$(post "$J/client.txt" /projects/$P/edit "csrf=$(csrf "$J/client.txt" /my/projects)" "title=X" "description=Updated management regression description on the isolated audit database only." "service_id=2" "budget_min=250" "budget_max=450")" 422
+ok "completed project delete blocked" "$(post "$J/client.txt" /projects/$P/delete "csrf=$(csrf "$J/client.txt" /my/projects)")" 422
+T=$(csrf "$J/client.txt" /projects/new)
+post "$J/client.txt" /projects "csrf=$T" "title=Mgmt project delete" "description=Deletable draft regression project on the isolated audit database only." "service_id=1" "budget_min=100" "budget_max=200" >/dev/null
+PD=$($MYSQL "SELECT id FROM projects WHERE title='Mgmt project delete' ORDER BY id DESC LIMIT 1;")
+T=$(csrf "$J/client.txt" /projects/$PD); post "$J/client.txt" /projects/$PD/requirements/add "csrf=$T" "requirement_text=Deliver a labelled evaluation report with reproducible steps." >/dev/null
+T=$(csrf "$J/client.txt" /projects/$PD); post "$J/client.txt" /projects/$PD/skills/add "csrf=$T" "skill_id=1" >/dev/null
+ok "draft delete" "$(post "$J/client.txt" /projects/$PD/delete "csrf=$(csrf "$J/client.txt" /projects/$PD)")" 303
+ok "draft removed with children" "$($MYSQL "SELECT (SELECT COUNT(*) FROM projects WHERE id=$PD)+(SELECT COUNT(*) FROM project_requirements WHERE project_id=$PD)+(SELECT COUNT(*) FROM project_skills WHERE project_id=$PD)+(SELECT COUNT(*) FROM project_status_history WHERE project_id=$PD);")" 0
+ok "OPEN delete blocked" "$(post "$J/client.txt" /projects/$PE/delete "csrf=$(csrf "$J/client.txt" /my/projects)")" 422
+ok "non-owner delete blocked" "$(post "$J/freeB.txt" /projects/$PE/delete "csrf=$(csrf "$J/freeB.txt" /projects)")" 404
+
+echo "--- R25 messaging ---"
+CID=$($MYSQL "SELECT id FROM users WHERE email='demo.client@example.test';")
+FID=$($MYSQL "SELECT id FROM users WHERE email='demo.freelancer@example.test';")
+FBID=$($MYSQL "SELECT id FROM users WHERE email='sachini.ranasinghe@example.test';")
+ok "start conversation" "$(post "$J/freeA.txt" /messages/start "csrf=$(csrf "$J/freeA.txt" /messages)" "user_id=$CID")" 303
+CV=$($MYSQL "SELECT id FROM conversations WHERE client_id=$CID AND freelancer_id=$FID;")
+ok "conversation exists" "$($MYSQL "SELECT COUNT(*) FROM conversations WHERE id=$CV;")" 1
+post "$J/freeA.txt" /messages/start "csrf=$(csrf "$J/freeA.txt" /messages)" "user_id=$CID" >/dev/null
+ok "no duplicate conversation" "$($MYSQL "SELECT COUNT(*) FROM conversations WHERE client_id=$CID AND freelancer_id=$FID;")" 1
+ok "same-role start blocked" "$(post "$J/freeA.txt" /messages/start "csrf=$(csrf "$J/freeA.txt" /messages)" "user_id=$FBID")" 422
+ok "client sends message" "$(post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=Hello, can you share your evaluation approach?")" 303
+has "freelancer inbox unread" "$(curl -s -b "$J/freeA.txt" $B/messages)" '1 new'
+curl -s -b "$J/freeA.txt" $B/messages/$CV >/dev/null
+ok "reading marks read" "$($MYSQL "SELECT COUNT(*) FROM messages WHERE conversation_id=$CV AND sender_id=$CID AND read_at IS NULL;")" 0
+has "sender sees Read receipt" "$(curl -s -b "$J/client.txt" $B/messages/$CV)" 'Read'
+ok "freelancer replies" "$(post "$J/freeA.txt" /messages/$CV "csrf=$(csrf "$J/freeA.txt" /messages/$CV)" "body=Yes — I benchmark against your labelled set and report per-class metrics.")" 303
+ok "outsider read blocked" "$(curl -s -b "$J/freeB.txt" -o /dev/null -w '%{http_code}' $B/messages/$CV)" 404
+ok "outsider send blocked" "$(post "$J/freeB.txt" /messages/$CV "csrf=$(csrf "$J/freeB.txt" /my/my/gigs)" "body=Intruder message")" 403
+MC0=$($MYSQL "SELECT COUNT(*) FROM messages;")
+ok "invalid CSRF message 403" "$(post "$J/client.txt" /messages/$CV "csrf=invalid-token" "body=Should not be stored")" 403
+ok "no message written on CSRF fail" "$($MYSQL "SELECT COUNT(*) FROM messages;")" "$MC0"
+ok "empty message 422" "$(post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=   ")" 422
+LONG=$(printf 'x%.0s' $(seq 1 2001))
+ok "overlong message 422" "$(post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=$LONG")" 422
+post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=<script>alert(1)</script>" >/dev/null
+has "message body escaped" "$(curl -s -b "$J/freeA.txt" $B/messages/$CV)" '&lt;script&gt;'
+ok "admin inbox blocked" "$(curl -s -b "$J/admin.txt" -o /dev/null -w '%{http_code}' $B/messages)" 404
+ok "manager inbox blocked" "$(curl -s -b "$J/manager.txt" -o /dev/null -w '%{http_code}' $B/messages)" 404
+
+echo "--- R26 management UI consistency ---"
+has "orders Actions heading" "$(curl -s -b "$J/client.txt" $B/my/orders)" '<th scope="col">Actions</th>'
+has "orders filter form" "$(curl -s -b "$J/client.txt" $B/my/orders)" 'name="q"'
+has "assignments Actions heading" "$(curl -s -b "$J/client.txt" $B/my/assignments)" '<th scope="col">Actions</th>'
+has "assignments linked titles" "$(curl -s -b "$J/client.txt" $B/my/assignments)" 'href="/assignments/'
+has "my gigs edit action" "$(curl -s -b "$J/freeA.txt" $B/my/my/gigs)" '/edit'
+has "my projects edit-or-open actions" "$(curl -s -b "$J/client.txt" $B/my/projects)" '<th scope="col">Actions</th>'
+has "orders status filter works" "$(curl -s -b "$J/client.txt" "$B/my/orders?status=COMPLETED")" 'Order queue'
+ok "orders search no-match empty state" "$(curl -s -b "$J/client.txt" "$B/my/orders?q=zzz-no-such-gig" | grep -c 'No matching orders')" 1
 
 echo "--- R17 seeded project payments preserved ---"
 $MYSQL "SELECT COUNT(*),COALESCE(SUM(amount),0) FROM payments WHERE assignment_project_id IS NOT NULL AND reference NOT LIKE 'aaaaaaaa-bbbb-cccc-dddd-eeeeffff%';" | sed 's/^/seeded project payments (count,sum): /'

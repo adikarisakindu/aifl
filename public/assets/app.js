@@ -98,6 +98,14 @@
     });
   });
 
+  /* Destructive-action confirmation ----------------------------------------- */
+  document.addEventListener('submit', (event) => {
+    const form = event.target.closest('form[data-confirm]');
+    if (form && !window.confirm(form.getAttribute('data-confirm'))) {
+      event.preventDefault();
+    }
+  });
+
   /* Ambient neural field (authentication pages) ----------------------------- */
   const canvas = document.querySelector('[data-neural-canvas]');
   if (!canvas) return;
