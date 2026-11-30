@@ -1,7 +1,10 @@
-# Live migration 004 — prepared runbook (NOT EXECUTED)
+# Live migration 004 — runbook (EXECUTED 2026-11-30)
 
-Status: **prepared, awaiting approval**. The live database
-(`localhost:8080`, `aifl`) has not been modified.
+Status: **applied successfully** after a verified backup
+(`backups/aifl-pre-004-final-20261130.sql`). Live result: `conversations` and
+`messages` exist with the expected constraints, seed 11 conversations / 41
+messages, all pre-existing row counts unchanged. See §8 of
+`verification-report.md`. The steps below are retained as the executed record.
 
 ## What it does
 

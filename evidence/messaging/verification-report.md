@@ -168,3 +168,28 @@ Not applied. The live database still has no `conversations`/`messages` tables,
 so the app guard keeps `/messages` at 404. See
 `evidence/messaging/live-migration-runbook.md` for the prepared, unexecuted
 procedure.
+
+## 8. Live deployment (2026-11-30)
+
+Migration 004 was applied to the live database after a verified backup
+(`backups/aifl-pre-004-final-20261130.sql`, restore-tested against a scratch
+schema). Results:
+
+- Live schema: `conversations` + `messages` created; 4 FOREIGN KEY, 1 CHECK,
+  2 PRIMARY KEY, 1 UNIQUE constraint (verified via information_schema).
+- Seed: 11 conversations / 41 messages inserted with only the messaging block
+  of `db/demo_data.sql`; no unrelated rows created.
+- Preservation: users 28, projects 17, proposals 17, gigs 12, gig_packages 32,
+  gig_orders 13, assignments 12, payments 12, reviews 21, disputes 12 — all
+  identical to pre-migration counts.
+- Guard `messaging_enabled()` removed after both live and audit databases had
+  the tables; `php -l` clean on modified files.
+- Live authz: admin `/messages` 404; non-participant conversation 404; bad CSRF
+  on send 403; empty/>2000/non-UTF-8 body 422.
+- Regression suite on a pristine `aifl_audit` rebuild: 139 passed, 0 failed
+  (`regression-final-live.log`). Visual QA on live: 54/54 PASS
+  (`visual-qa-live-final.log`).
+- Screenshots for all four roles: `live/` (client inbox, conversation, project
+  actions, order filters, gig contact button; freelancer gig actions, gig edit,
+  inbox; admin dashboard/payments; manager reports). SQL snapshot:
+  `live/sql-evidence.log`.

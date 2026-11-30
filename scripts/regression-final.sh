@@ -1,7 +1,7 @@
 #!/bin/bash
 # Final regression suite R1-R26 (see design/IMPLEMENTATION-GUIDE.md §5).
 # Runs ONLY against the isolated audit stack: localhost:8081 / aifl_audit.
-# Run AFTER implementing guide §1-§4 and applying db/migrations/003_gig_payments.sql to the audit DB.
+# Run on a pristine audit DB (db/coursework.sql + db/demo_data.sql); fresh installs already include migrations 003 and 004.
 # Usage: bash scripts/regression-final.sh   (from repo root; requires docker + curl)
 cd "$(dirname "$0")/.." || exit 1
 B=http://localhost:8081
@@ -301,7 +301,8 @@ ok "empty message 422" "$(post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/cl
 LONG=$(printf 'x%.0s' $(seq 1 2001))
 ok "overlong message 422" "$(post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=$LONG")" 422
 printf 'invalid\x97utf8' > "$J/badutf"
-ok "invalid UTF-8 message 422 (no 500)" "$(curl -s -b "$J/client.txt" -c "$J/client.txt" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$(csrf "$J/client.txt" /messages/$CV)" --data-urlencode "body@$J/badutf" "$B/messages/$CV")" 422
+BADF="$J/badutf"; command -v cygpath >/dev/null 2>&1 && BADF=$(cygpath -w "$J/badutf")
+ok "invalid UTF-8 message 422 (no 500)" "$(curl -s -b "$J/client.txt" -c "$J/client.txt" -o /dev/null -w '%{http_code}' --data-urlencode "csrf=$(csrf "$J/client.txt" /messages/$CV)" --data-urlencode "body@$BADF" "$B/messages/$CV")" 422
 post "$J/client.txt" /messages/$CV "csrf=$(csrf "$J/client.txt" /messages/$CV)" "body=<script>alert(1)</script>" >/dev/null
 has "message body escaped" "$(curl -s -b "$J/freeA.txt" $B/messages/$CV)" '&lt;script&gt;'
 ok "admin inbox blocked" "$(curl -s -b "$J/admin.txt" -o /dev/null -w '%{http_code}' $B/messages)" 404

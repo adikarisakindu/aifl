@@ -26,9 +26,6 @@ function alert_message(string $message, bool $success = false): string
 
 function message_contact_button(int $otherUserId, string $label = 'Message'): string
 {
-    if (!messaging_enabled()) {
-        return '';
-    }
     return '<form method="post" action="/messages/start" class="inline"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="user_id" value="' . $otherUserId . '"><button class="btn btn-ghost btn-sm" type="submit">' . e($label) . '</button></form>';
 }
 
@@ -919,7 +916,6 @@ try {
     }
 
     if ($path === '/messages' && $method === 'GET' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
-        if (!messaging_enabled()) { http_response_code(404); layout('Not found', alert_message('We could not find that page.')); exit; }
         $isClient = $user['role'] === 'CLIENT';
         $stmt = app_db()->prepare('SELECT c.id,u.display_name other_name,'
             . '(SELECT m.body FROM messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) last_body,'
@@ -937,7 +933,6 @@ try {
 
     if (preg_match('#^/messages/start$#', $path) && $method === 'POST' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
         verify_csrf();
-        if (!messaging_enabled()) { http_response_code(404); exit('Not found'); }
         $otherId = (int) ($_POST['user_id'] ?? 0);
         $db = app_db();
         $stmt = $db->prepare('SELECT id,role FROM users WHERE id=? AND status=\'ACTIVE\'');
@@ -954,7 +949,6 @@ try {
     }
 
     if (preg_match('#^/messages/([1-9][0-9]*)$#', $path, $match) && $method === 'GET' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
-        if (!messaging_enabled()) { http_response_code(404); layout('Not found', alert_message('We could not find that page.')); exit; }
         $conversationId = (int) $match[1];
         $db = app_db();
         $stmt = $db->prepare('SELECT c.id,c.client_id,c.freelancer_id,uc.display_name client_name,uf.display_name freelancer_name FROM conversations c JOIN users uc ON uc.id=c.client_id JOIN users uf ON uf.id=c.freelancer_id WHERE c.id=?');
@@ -982,7 +976,6 @@ try {
 
     if (preg_match('#^/messages/([1-9][0-9]*)$#', $path, $match) && $method === 'POST' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
         verify_csrf();
-        if (!messaging_enabled()) { http_response_code(404); exit('Not found'); }
         $conversationId = (int) $match[1];
         $rawBody = (string) ($_POST['body'] ?? '');
         if (!mb_check_encoding($rawBody, 'UTF-8')) { http_response_code(422); exit('Messages must use valid UTF-8 text.'); }
