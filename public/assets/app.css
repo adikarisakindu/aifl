@@ -1305,6 +1305,10 @@ td .badge { vertical-align: middle; }
 
 @media (max-width: 600px) {
   .metric-grid { grid-template-columns: minmax(0, 1fr); }
+  .filter-bar { align-items: stretch; flex-direction: column; }
+  .filter-bar > p { margin: 0; }
+  .filter-bar .search-bar { flex: 0 0 auto; }
+  .filter-bar > .btn { width: 100%; }
   .search-bar { flex-direction: column; align-items: stretch; padding: var(--space-2); }
   .search-bar input { min-height: 38px; }
   .search-bar select { width: 100%; }
@@ -1333,4 +1337,20 @@ td .badge { vertical-align: middle; }
     transition-duration: 0.001ms !important;
   }
   .page-head, .auth-card { animation: none; }
+}
+
+/* Private messaging ------------------------------------------------------- */
+.message-row { color: var(--text); text-decoration: none; }
+.message-row:hover .list-row-main strong { color: var(--blue-bright); }
+.message-row:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 6px; }
+.unread-badge { background: var(--blue-soft); color: var(--blue-bright); border-color: var(--blue-line); }
+.message-list { display: flex; flex-direction: column; gap: 12px; max-height: 480px; overflow-y: auto; padding: 4px 2px; }
+.message { max-width: 78%; align-self: flex-start; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.message.mine { align-self: flex-end; background: var(--blue-soft); border-color: var(--blue-line); }
+.message-body { margin: 0; font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+.message-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 8px; }
+.message-meta small { font-size: var(--text-micro); }
+.message-receipt { color: var(--blue-bright); font-size: var(--text-micro); }
+@media (max-width: 640px) {
+  .message { max-width: 92%; }
 }

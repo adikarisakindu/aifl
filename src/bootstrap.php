@@ -243,7 +243,7 @@ function aifl_decorate_status_badges(string $html): string
  */
 function aifl_nav_model(string $role): array
 {
-    return match ($role) {
+    $groups = match ($role) {
         'CLIENT' => [
             'Workspace' => [
                 ['Overview', '/dashboard', 'dashboard'],
@@ -302,6 +302,9 @@ function aifl_nav_model(string $role): array
         ],
         default => [],
     };
+    if ($role === 'CLIENT') { $groups['Work'][] = ['Messages', '/messages', 'mail']; }
+    if ($role === 'FREELANCER') { $groups['Deliver'][] = ['Messages', '/messages', 'mail']; }
+    return $groups;
 }
 
 function aifl_current_path(): string

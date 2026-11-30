@@ -3,5 +3,6 @@
 /evidence/private/
 /backups/
 /.qoder/
+/.tmp-regression/
 *.log
 

@@ -24,6 +24,29 @@ function alert_message(string $message, bool $success = false): string
     return '<div class="alert ' . ($success ? 'success' : '') . '">' . e($message) . '</div>';
 }
 
+function message_contact_button(int $otherUserId, string $label = 'Message'): string
+{
+    return '<form method="post" action="/messages/start" class="inline"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="user_id" value="' . $otherUserId . '"><button class="btn btn-ghost btn-sm" type="submit">' . e($label) . '</button></form>';
+}
+
+/** Null when the client may still edit the brief; otherwise the reason it is locked. */
+function project_edit_block_reason(array $project): ?string
+{
+    if ($project['status'] === 'DRAFT') {
+        return null;
+    }
+    if ($project['status'] === 'OPEN') {
+        $stmt = app_db()->prepare("SELECT COUNT(*) FROM proposals WHERE project_id=? AND status='SUBMITTED'");
+        $stmt->execute([$project['id']]);
+        return (int) $stmt->fetchColumn() === 0 ? null : 'This project has active proposals, so the brief is locked to keep those offers valid.';
+    }
+    return match ($project['status']) {
+        'CANCELLED' => 'Cancelled projects are read-only.',
+        'COMPLETED' => 'Completed projects are kept as a permanent record.',
+        default => 'Work has been assigned, so the brief is locked. Use the assignment workflow or raise a dispute instead.',
+    };
+}
+
 function password_toggle(): string
 {
     return '<button type="button" class="password-toggle" data-password-toggle aria-label="Show password" aria-pressed="false">'
@@ -291,12 +314,24 @@ try {
     }
 
     if ($path === '/my/projects' && $method === 'GET' && $user['role'] === 'CLIENT') {
-        $stmt = app_db()->prepare('SELECT p.id,p.title,p.status,p.budget_min,p.budget_max,p.created_at,s.name service_name,(SELECT COUNT(*) FROM proposals pr WHERE pr.project_id=p.id) proposal_count FROM projects p JOIN ai_services s ON s.id=p.service_id WHERE p.client_id=? ORDER BY p.updated_at DESC,p.id DESC');
+        $stmt = app_db()->prepare('SELECT p.id,p.title,p.status,p.budget_min,p.budget_max,p.created_at,s.name service_name,(SELECT COUNT(*) FROM proposals pr WHERE pr.project_id=p.id) proposal_count,(SELECT COUNT(*) FROM proposals pr WHERE pr.project_id=p.id AND pr.status=\'SUBMITTED\') active_proposal_count FROM projects p JOIN ai_services s ON s.id=p.service_id WHERE p.client_id=? ORDER BY p.updated_at DESC,p.id DESC');
         $stmt->execute([$user['id']]);
         $projects = $stmt->fetchAll();
         $content = '<div class="filter-bar"><p class="muted">' . e(count($projects)) . ' project' . (count($projects) === 1 ? '' : 's') . ' on record</p><div class="cluster"><a class="btn btn-primary btn-sm" href="/projects/new">Post a project</a><a class="btn btn-ghost btn-sm" href="/freelancers">Find talent</a></div></div>';
         $content .= $projects
-            ? '<section class="panel"><div class="panel-head"><div><h2>All projects</h2><p class="panel-lede">Every brief you have created, newest first.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Budget</th><th scope="col">Proposals</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>' . implode('', array_map(fn($p) => '<tr><td><a href="/projects/' . e($p['id']) . '">' . e($p['title']) . '</a><br><small class="muted">' . e($p['service_name']) . '</small></td><td><span class="badge">' . e($p['status']) . '</span></td><td class="num">$' . e($p['budget_min']) . ' – $' . e($p['budget_max']) . '</td><td class="num">' . e($p['proposal_count']) . '</td><td><a class="btn btn-ghost btn-sm" href="/projects/' . e($p['id']) . '">Open</a></td></tr>', $projects)) . '</tbody></table></div></section>'
+            ? '<section class="panel"><div class="panel-head"><div><h2>All projects</h2><p class="panel-lede">Every brief you have created, newest first.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Budget</th><th scope="col">Proposals</th><th scope="col">Actions</th></tr></thead><tbody>' . implode('', array_map(function ($p) {
+                $pid = (int) $p['id'];
+                $editable = $p['status'] === 'DRAFT' || ($p['status'] === 'OPEN' && (int) $p['active_proposal_count'] === 0);
+                $actions = ['<a class="btn btn-ghost btn-sm" href="/projects/' . $pid . '">Open</a>'];
+                if ($editable) { $actions[] = '<a class="btn btn-ghost btn-sm" href="/projects/' . $pid . '/edit">Edit</a>'; }
+                if (in_array($p['status'], ['DRAFT', 'OPEN'], true)) {
+                    $actions[] = '<form method="post" action="/projects/' . $pid . '/cancel" class="inline" data-confirm="Cancel this project? It closes to new proposals and keeps its record."><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm">Cancel</button></form>';
+                }
+                if ($p['status'] === 'DRAFT' && (int) $p['proposal_count'] === 0) {
+                    $actions[] = '<form method="post" action="/projects/' . $pid . '/delete" class="inline" data-confirm="Delete this draft permanently? This cannot be undone."><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm">Delete</button></form>';
+                }
+                return '<tr><td><a href="/projects/' . $pid . '">' . e($p['title']) . '</a><br><small class="muted">' . e($p['service_name']) . '</small></td><td><span class="badge">' . e($p['status']) . '</span></td><td class="num">$' . e($p['budget_min']) . ' – $' . e($p['budget_max']) . '</td><td class="num">' . e($p['proposal_count']) . '</td><td><div class="cluster">' . implode('', $actions) . '</div></td></tr>';
+            }, $projects)) . '</tbody></table></div></section>'
             : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('folder', 20) . '</span><h2>Your hiring workspace is ready</h2><p>Post your first project to start receiving proposals from AI specialists.</p><a class="btn btn-primary" href="/projects/new">Post a project</a></div>';
         layout('My projects', $content, ['lede' => 'Track every brief from draft through publishing, proposals and delivery.']);
         exit;
@@ -489,7 +524,9 @@ try {
                 ? '<section class="panel"><div class="panel-head"><div><h2>Your proposal</h2><p class="panel-lede">Submitted and awaiting the client decision.</p></div><span class="badge">' . e($ownProposal['status']) . '</span></div><div class="ledger"><div class="ledger-item"><span>Offer</span><strong class="ledger-value">$' . e($ownProposal['bid_amount']) . '</strong></div><div class="ledger-item"><span>Duration</span><strong class="ledger-value">' . e($ownProposal['estimated_days']) . ' days</strong></div></div><p class="talent-bio mt-3">' . nl2br(e($ownProposal['cover_note'])) . '</p><form method="post" action="/projects/' . $id . '/proposals/' . e($ownProposal['id']) . '/withdraw"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost" type="submit">Withdraw proposal</button></form></section>'
                 : '<section class="panel"><div class="panel-head"><div><h2>Submit a proposal</h2><p class="panel-lede">Your price must fall inside the client budget.</p></div></div><form method="post" action="/projects/' . $id . '/proposals" class="stack"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><label for="proposal-cover-note">Cover note<textarea id="proposal-cover-note" name="cover_note" minlength="30" maxlength="3000" rows="6" required placeholder="Explain your approach, relevant experience and deliverables."></textarea></label><div class="grid"><label for="proposal-bid">Proposed price<input id="proposal-bid" type="number" name="bid_amount" min="0.01" step="0.01" required></label><label for="proposal-days">Estimated days<input id="proposal-days" type="number" name="estimated_days" min="1" max="365" required></label></div><div class="cluster"><button class="btn btn-primary" type="submit">Send proposal</button><span class="muted">Cover note needs at least 30 characters.</span></div></form></section>';
         }
-        if ($user['role'] === 'CLIENT' && (int) $project['client_id'] === (int) $user['id'] && $project['status'] === 'DRAFT') {
+        $isOwnerClient = $user['role'] === 'CLIENT' && (int) $project['client_id'] === (int) $user['id'];
+        $editReason = $isOwnerClient ? project_edit_block_reason($project) : null;
+        if ($isOwnerClient && $editReason === null) {
             $requirements = app_db()->prepare('SELECT id,requirement_text FROM project_requirements WHERE project_id=? ORDER BY id');
             $requirements->execute([$id]);
             $requirementRows = $requirements->fetchAll();
@@ -498,22 +535,41 @@ try {
             $linkedSkills->execute([$id]);
             $skillRows = $linkedSkills->fetchAll();
             $skillOptions = implode('', array_map(fn($s) => '<option value="' . e($s['id']) . '">' . e($s['name']) . '</option>', $skills));
-            $actions = '<section class="panel"><div class="panel-head"><div><h2>Draft requirements</h2><p class="panel-lede">Add at least one requirement and one required skill before publishing.</p></div><span class="badge">DRAFT</span></div>'
+            $actions = '<section class="panel"><div class="panel-head"><div><h2>Requirements and skills</h2><p class="panel-lede">Add at least one requirement and one required skill before publishing.</p></div><span class="badge">' . e($project['status']) . '</span></div>'
                 . ($requirementRows ? '<div class="list-stack">' . implode('', array_map(fn($r) => '<div class="list-row"><div class="list-row-main"><strong>' . e($r['requirement_text']) . '</strong></div><form method="post" action="/projects/' . $id . '/requirements/' . e($r['id']) . '/remove" class="inline"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm" type="submit">Remove</button></form></div>', $requirementRows)) . '</div>' : '<p class="muted">Add at least one written requirement.</p>')
                 . '<form method="post" action="/projects/' . $id . '/requirements/add" class="filter-bar mt-3"><div class="search-bar"><input name="requirement_text" maxlength="500" placeholder="Describe one requirement" required aria-label="New requirement"><button class="btn btn-ghost btn-sm" type="submit">Add requirement</button></div></form>'
                 . '<div class="profile-section"><h3>Required skills</h3><div class="cluster mt-2">' . ($skillRows ? implode('', array_map(fn($s) => '<span class="tag">' . e($s['name']) . '</span>', $skillRows)) : '<span class="muted">Add at least one skill.</span>') . '</div><form method="post" action="/projects/' . $id . '/skills/add" class="cluster mt-3"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><label class="sr-only" for="project-skill">Required skill</label><select id="project-skill" name="skill_id" required>' . $skillOptions . '</select><button class="btn btn-ghost btn-sm" type="submit">Add skill</button></form></div>'
-                . '<form method="post" action="/projects/' . $id . '/publish" class="mt-4"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-primary" type="submit">Publish project</button></form></section>';
+                . ($project['status'] === 'DRAFT' ? '<form method="post" action="/projects/' . $id . '/publish" class="mt-4"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-primary" type="submit">Publish project</button></form>' : '') . '</section>';
+        }
+        $ownerManage = '';
+        if ($isOwnerClient) {
+            $parts = [];
+            if ($editReason === null) { $parts[] = '<a class="btn btn-ghost btn-sm" href="/projects/' . $id . '/edit">Edit project</a>'; }
+            if (in_array($project['status'], ['DRAFT', 'OPEN'], true)) {
+                $parts[] = '<form method="post" action="/projects/' . $id . '/cancel" class="inline" data-confirm="Cancel this project? It closes to new proposals and keeps its record."><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm">Cancel project</button></form>';
+            }
+            if ($project['status'] === 'DRAFT') {
+                $pc = app_db()->prepare('SELECT COUNT(*) FROM proposals WHERE project_id=?');
+                $pc->execute([$id]);
+                if ((int) $pc->fetchColumn() === 0) {
+                    $parts[] = '<form method="post" action="/projects/' . $id . '/delete" class="inline" data-confirm="Delete this draft permanently? This cannot be undone."><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm">Delete draft</button></form>';
+                }
+            }
+            $note = $editReason !== null ? '<p class="muted mt-2">' . e($editReason) . '</p>' : '';
+            if ($parts || $note !== '') {
+                $ownerManage = '<section class="panel"><div class="panel-head"><div><h2>Project actions</h2><p class="panel-lede">Edit, cancel or remove this brief.</p></div></div><div class="cluster">' . implode('', $parts) . '</div>' . $note . '</section>';
+            }
         }
         $proposalPanel = '';
         if ($user['role'] === 'CLIENT' && (int) $project['client_id'] === (int) $user['id']) {
-            $proposalStmt = app_db()->prepare('SELECT p.id,p.bid_amount,p.estimated_days,p.cover_note,p.status,u.display_name FROM proposals p JOIN users u ON u.id=p.freelancer_id WHERE p.project_id=? ORDER BY p.created_at DESC');
+            $proposalStmt = app_db()->prepare('SELECT p.id,p.freelancer_id,p.bid_amount,p.estimated_days,p.cover_note,p.status,u.display_name FROM proposals p JOIN users u ON u.id=p.freelancer_id WHERE p.project_id=? ORDER BY p.created_at DESC');
             $proposalStmt->execute([$id]);
             $proposals = $proposalStmt->fetchAll();
-            $proposalPanel = '<section class="panel"><div class="panel-head"><div><h2>Proposals</h2><p class="panel-lede">Compare offers and select one freelancer.</p></div><span class="badge">' . e(count($proposals)) . '</span></div>' . ($proposals ? '<div class="list-stack">' . implode('', array_map(fn($p) => '<article class="list-row"><div class="list-row-main"><strong>' . e($p['display_name']) . '</strong><small>$' . e($p['bid_amount']) . ' &middot; ' . e($p['estimated_days']) . ' days &middot; ' . e(mb_strimwidth($p['cover_note'], 0, 90, '…')) . '</small></div><div class="list-row-side"><span class="badge">' . e($p['status']) . '</span>' . ($project['status'] === 'OPEN' && $p['status'] === 'SUBMITTED' ? '<form method="post" action="/projects/' . $id . '/proposals/' . e($p['id']) . '/accept"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-primary btn-sm" type="submit">Accept</button></form>' : '') . '</div></article>', $proposals)) . '</div>' : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('clipboard', 20) . '</span><h3>No proposals yet</h3><p>Published briefs are visible to matching freelancers.</p></div>') . '</section>';
+            $proposalPanel = '<section class="panel"><div class="panel-head"><div><h2>Proposals</h2><p class="panel-lede">Compare offers and select one freelancer.</p></div><span class="badge">' . e(count($proposals)) . '</span></div>' . ($proposals ? '<div class="list-stack">' . implode('', array_map(fn($p) => '<article class="list-row"><div class="list-row-main"><strong>' . e($p['display_name']) . '</strong><small>$' . e($p['bid_amount']) . ' &middot; ' . e($p['estimated_days']) . ' days &middot; ' . e(mb_strimwidth($p['cover_note'], 0, 90, '…')) . '</small></div><div class="list-row-side"><span class="badge">' . e($p['status']) . '</span>' . message_contact_button((int) $p['freelancer_id']) . ($project['status'] === 'OPEN' && $p['status'] === 'SUBMITTED' ? '<form method="post" action="/projects/' . $id . '/proposals/' . e($p['id']) . '/accept"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-primary btn-sm" type="submit">Accept</button></form>' : '') . '</div></article>', $proposals)) . '</div>' : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('clipboard', 20) . '</span><h3>No proposals yet</h3><p>Published briefs are visible to matching freelancers.</p></div>') . '</section>';
         }
         $meta = '<div class="stat-row"><div><span>Budget</span><strong>$' . e($project['budget_min']) . ' – $' . e($project['budget_max']) . '</strong></div><div><span>Posted by</span><strong>' . e($project['client_name']) . '</strong></div><div><span>Service</span><strong>' . e($project['service_name']) . '</strong></div></div>';
         $brief = '<section class="panel mt-4"><div class="panel-head"><div><h2>Brief</h2><p class="panel-lede">What the client needs delivered.</p></div><span class="badge">' . e($project['status']) . '</span></div><p class="talent-bio">' . nl2br(e($project['description'])) . '</p><div class="actions"><a class="btn btn-ghost btn-sm" href="/projects">Back to projects</a></div></section>';
-        layout($project['title'], $meta . $brief . '<div class="mt-4">' . $actions . $proposalPanel . '</div>', ['lede' => 'Project brief, proposal comparison and delivery status.']);
+        layout($project['title'], $meta . $brief . '<div class="mt-4">' . $ownerManage . $actions . $proposalPanel . '</div>', ['lede' => 'Project brief, proposal comparison and delivery status.']);
         exit;
     }
 
@@ -539,9 +595,12 @@ try {
     if (preg_match('#^/projects/([1-9][0-9]*)/(requirements|skills)/add$#', $path, $match) && $method === 'POST') {
         verify_csrf();
         $id = (int) $match[1];
-        $owner = app_db()->prepare("SELECT client_id FROM projects WHERE id=? AND status='DRAFT'");
+        $owner = app_db()->prepare('SELECT id,client_id,status FROM projects WHERE id=?');
         $owner->execute([$id]);
-        if ((int) $owner->fetchColumn() !== (int) $user['id']) { http_response_code(403); exit('Forbidden'); }
+        $project = $owner->fetch();
+        if (!$project || (int) $project['client_id'] !== (int) $user['id']) { http_response_code(403); exit('Forbidden'); }
+        $reason = project_edit_block_reason($project);
+        if ($reason !== null) { http_response_code(422); exit($reason); }
         if ($match[2] === 'requirements') {
             $text = trim((string) ($_POST['requirement_text'] ?? ''));
             if ($text === '') { http_response_code(422); exit('Requirement text is required'); }
@@ -554,9 +613,102 @@ try {
 
     if (preg_match('#^/projects/([1-9][0-9]*)/requirements/([1-9][0-9]*)/remove$#', $path, $match) && $method === 'POST') {
         verify_csrf();
-        $stmt = app_db()->prepare("DELETE r FROM project_requirements r JOIN projects p ON p.id=r.project_id WHERE r.id=? AND r.project_id=? AND p.client_id=? AND p.status='DRAFT'");
-        $stmt->execute([(int) $match[2], (int) $match[1], $user['id']]);
-        redirect('/projects/' . (int) $match[1]);
+        $id = (int) $match[1];
+        $owner = app_db()->prepare('SELECT id,client_id,status FROM projects WHERE id=?');
+        $owner->execute([$id]);
+        $project = $owner->fetch();
+        if (!$project || (int) $project['client_id'] !== (int) $user['id']) { http_response_code(403); exit('Forbidden'); }
+        $reason = project_edit_block_reason($project);
+        if ($reason !== null) { http_response_code(422); exit($reason); }
+        $stmt = app_db()->prepare('DELETE FROM project_requirements WHERE id=? AND project_id=?');
+        $stmt->execute([(int) $match[2], $id]);
+        redirect('/projects/' . $id);
+    }
+
+    if (preg_match('#^/projects/([1-9][0-9]*)/edit$#', $path, $match) && $method === 'GET' && $user['role'] === 'CLIENT') {
+        $id = (int) $match[1];
+        $stmt = app_db()->prepare('SELECT * FROM projects WHERE id=? AND client_id=?');
+        $stmt->execute([$id, $user['id']]);
+        $project = $stmt->fetch();
+        if (!$project) { http_response_code(403); layout('Not allowed', alert_message('You can only edit your own projects.')); exit; }
+        $reason = project_edit_block_reason($project);
+        if ($reason !== null) { http_response_code(422); layout('Project locked', alert_message($reason) . '<p><a href="/projects/' . $id . '">Back to project</a></p>'); exit; }
+        $services = app_db()->query('SELECT id,name FROM ai_services WHERE is_active=1 ORDER BY name')->fetchAll();
+        $serviceOptions = implode('', array_map(fn($s) => '<option value="' . e($s['id']) . '"' . ((int) $s['id'] === (int) $project['service_id'] ? ' selected' : '') . '>' . e($s['name']) . '</option>', $services));
+        $form = '<form method="post" action="/projects/' . $id . '/edit" class="stack"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '">'
+            . '<section class="panel"><div class="panel-head"><div><p class="eyebrow">Brief</p><h2>Edit the project</h2><p class="panel-lede">Requirements and skills are managed on the project page.</p></div><span class="badge">' . e($project['status']) . '</span></div>'
+            . '<label for="project-title">Project title<input id="project-title" name="title" maxlength="120" value="' . e($project['title']) . '" required></label>'
+            . '<label for="project-service">Primary AI service<select id="project-service" name="service_id" required>' . $serviceOptions . '</select></label>'
+            . '<label for="project-description">Description and outcome<textarea id="project-description" name="description" rows="8" maxlength="4000" required>' . e($project['description']) . '</textarea></label></section>'
+            . '<section class="panel"><div class="panel-head"><div><p class="eyebrow">Budget and timing</p><h2>Budget and deadline</h2><p class="panel-lede">Future proposals must fall inside this range.</p></div></div><div class="grid">'
+            . '<label for="project-budget-min">Minimum budget (USD)<input id="project-budget-min" type="number" step="0.01" min="0.01" name="budget_min" value="' . e($project['budget_min']) . '" required></label>'
+            . '<label for="project-budget-max">Maximum budget (USD)<input id="project-budget-max" type="number" step="0.01" min="0.01" name="budget_max" value="' . e($project['budget_max']) . '" required></label>'
+            . '<label for="project-target">Requested date<input id="project-target" type="date" name="target_date" value="' . e($project['target_date'] ?? '') . '"></label></div></section>'
+            . '<section class="panel"><div class="cluster"><button class="btn btn-primary" type="submit">Save changes</button><a class="btn btn-ghost" href="/projects/' . $id . '">Cancel</a></div></section>'
+            . '</form>';
+        layout('Edit project', $form, ['lede' => 'Update the brief, budget and deadline.']);
+        exit;
+    }
+
+    if (preg_match('#^/projects/([1-9][0-9]*)/edit$#', $path, $match) && $method === 'POST' && $user['role'] === 'CLIENT') {
+        verify_csrf();
+        $id = (int) $match[1];
+        $db = app_db();
+        $db->beginTransaction();
+        $stmt = $db->prepare('SELECT * FROM projects WHERE id=? AND client_id=? FOR UPDATE');
+        $stmt->execute([$id, $user['id']]);
+        $project = $stmt->fetch();
+        if (!$project) { $db->rollBack(); http_response_code(403); exit('Forbidden'); }
+        $reason = project_edit_block_reason($project);
+        if ($reason !== null) { $db->rollBack(); http_response_code(422); exit($reason); }
+        $title = trim((string) ($_POST['title'] ?? ''));
+        $description = trim((string) ($_POST['description'] ?? ''));
+        $min = (float) ($_POST['budget_min'] ?? 0);
+        $max = (float) ($_POST['budget_max'] ?? 0);
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        $target = ($_POST['target_date'] ?? '') ?: null;
+        if ($title === '' || mb_strlen($title) > 120 || $description === '' || $min <= 0 || $min > $max || $max > 999999999.99) { $db->rollBack(); http_response_code(422); exit('Enter a title, description and valid budget range.'); }
+        if ($target !== null && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $target)) { $db->rollBack(); http_response_code(422); exit('Enter a valid requested date.'); }
+        $svc = $db->prepare('SELECT id FROM ai_services WHERE id=? AND is_active=1');
+        $svc->execute([$serviceId]);
+        if (!$svc->fetch()) { $db->rollBack(); http_response_code(422); exit('Choose an active service category.'); }
+        $db->prepare('UPDATE projects SET title=?,service_id=?,description=?,budget_min=?,budget_max=?,target_date=? WHERE id=? AND client_id=?')->execute([$title, $serviceId, $description, number_format($min, 2, '.', ''), number_format($max, 2, '.', ''), $target, $id, $user['id']]);
+        $db->commit();
+        redirect('/projects/' . $id);
+    }
+
+    if (preg_match('#^/projects/([1-9][0-9]*)/cancel$#', $path, $match) && $method === 'POST' && $user['role'] === 'CLIENT') {
+        verify_csrf();
+        $id = (int) $match[1];
+        $db = app_db();
+        $db->beginTransaction();
+        $stmt = $db->prepare('SELECT status FROM projects WHERE id=? AND client_id=? FOR UPDATE');
+        $stmt->execute([$id, $user['id']]);
+        $status = $stmt->fetchColumn();
+        if ($status === false) { $db->rollBack(); http_response_code(403); exit('Forbidden'); }
+        if (!in_array($status, ['DRAFT', 'OPEN'], true)) { $db->rollBack(); http_response_code(422); exit('Only draft or open projects can be cancelled. Assigned work must be resolved through the assignment workflow or a dispute.'); }
+        $db->prepare("UPDATE projects SET status='CANCELLED' WHERE id=? AND client_id=?")->execute([$id, $user['id']]);
+        $db->prepare('INSERT INTO project_status_history(project_id,from_status,to_status,actor_user_id,note) VALUES(?,?,?,?,?)')->execute([$id, $status, 'CANCELLED', $user['id'], 'Cancelled by the client.']);
+        $db->commit();
+        redirect('/projects/' . $id);
+    }
+
+    if (preg_match('#^/projects/([1-9][0-9]*)/delete$#', $path, $match) && $method === 'POST' && $user['role'] === 'CLIENT') {
+        verify_csrf();
+        $id = (int) $match[1];
+        $db = app_db();
+        $db->beginTransaction();
+        $stmt = $db->prepare('SELECT status,(SELECT COUNT(*) FROM proposals pr WHERE pr.project_id=p.id) proposal_count,(SELECT COUNT(*) FROM assignments a WHERE a.project_id=p.id) assignment_count FROM projects p WHERE p.id=? AND p.client_id=? FOR UPDATE');
+        $stmt->execute([$id, $user['id']]);
+        $project = $stmt->fetch();
+        if (!$project) { $db->rollBack(); http_response_code(403); exit('Forbidden'); }
+        if ($project['status'] !== 'DRAFT' || (int) $project['proposal_count'] > 0 || (int) $project['assignment_count'] > 0) { $db->rollBack(); http_response_code(422); exit('Only drafts without proposals or assignments can be deleted. Cancel the project instead to keep its record.'); }
+        $db->prepare('DELETE FROM project_skills WHERE project_id=?')->execute([$id]);
+        $db->prepare('DELETE FROM project_requirements WHERE project_id=?')->execute([$id]);
+        $db->prepare('DELETE FROM project_status_history WHERE project_id=?')->execute([$id]);
+        $db->prepare('DELETE FROM projects WHERE id=? AND client_id=?')->execute([$id, $user['id']]);
+        $db->commit();
+        redirect('/my/projects');
     }
 
     if (preg_match('#^/projects/([1-9][0-9]*)/proposals$#', $path, $match) && $method === 'POST') {
@@ -630,15 +782,25 @@ try {
     }
 
     if ($path === '/my/assignments' && $method === 'GET') {
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $statusFilter = (string) ($_GET['status'] ?? '');
+        $assignmentStatuses = ['ASSIGNED', 'IN_PROGRESS', 'SUBMITTED_FOR_REVIEW', 'COMPLETED', 'CANCELLED'];
+        if (!in_array($statusFilter, $assignmentStatuses, true)) { $statusFilter = ''; }
+        $extra = '';
+        $params = [$user['id']];
+        if ($q !== '') { $extra .= ' AND p.title LIKE ?'; $params[] = '%' . $q . '%'; }
+        if ($statusFilter !== '') { $extra .= ' AND p.status=?'; $params[] = $statusFilter; }
         $sql = $user['role'] === 'CLIENT'
-            ? 'SELECT a.project_id,p.title,p.status,u.display_name other_party FROM assignments a JOIN projects p ON p.id=a.project_id JOIN proposals pr ON pr.project_id=a.project_id AND pr.id=a.accepted_proposal_id JOIN users u ON u.id=pr.freelancer_id WHERE p.client_id=? ORDER BY a.assigned_at DESC'
-            : 'SELECT a.project_id,p.title,p.status,u.display_name other_party FROM assignments a JOIN projects p ON p.id=a.project_id JOIN proposals pr ON pr.project_id=a.project_id AND pr.id=a.accepted_proposal_id JOIN users u ON u.id=p.client_id WHERE pr.freelancer_id=? ORDER BY a.assigned_at DESC';
+            ? 'SELECT a.project_id,p.title,p.status,u.display_name other_party FROM assignments a JOIN projects p ON p.id=a.project_id JOIN proposals pr ON pr.project_id=a.project_id AND pr.id=a.accepted_proposal_id JOIN users u ON u.id=pr.freelancer_id WHERE p.client_id=?' . $extra . ' ORDER BY a.assigned_at DESC'
+            : 'SELECT a.project_id,p.title,p.status,u.display_name other_party FROM assignments a JOIN projects p ON p.id=a.project_id JOIN proposals pr ON pr.project_id=a.project_id AND pr.id=a.accepted_proposal_id JOIN users u ON u.id=p.client_id WHERE pr.freelancer_id=?' . $extra . ' ORDER BY a.assigned_at DESC';
         $stmt = app_db()->prepare($sql);
-        $stmt->execute([$user['id']]);
+        $stmt->execute($params);
         $rows = $stmt->fetchAll();
-        $content = $rows
-            ? '<section class="panel"><div class="panel-head"><div><h2>Engagements</h2><p class="panel-lede">Work accepted from proposals, newest first.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">' . ($user['role'] === 'CLIENT' ? 'Freelancer' : 'Client') . '</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>' . implode('', array_map(fn($r) => '<tr><td>' . e($r['title']) . '</td><td><span class="badge">' . e($r['status']) . '</span></td><td>' . e($r['other_party']) . '</td><td><a class="btn btn-ghost btn-sm" href="/assignments/' . e($r['project_id']) . '">Open</a></td></tr>', $rows)) . '</tbody></table></div></section>'
-            : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('layers', 20) . '</span><h2>No assignments yet</h2><p>Assignments appear when a client accepts your proposal or selects a freelancer.</p><a class="btn btn-ghost" href="/projects">Browse projects</a></div>';
+        $statusOptions = '<option value="">All statuses</option>' . implode('', array_map(fn($s) => '<option value="' . $s . '"' . ($s === $statusFilter ? ' selected' : '') . '>' . ucwords(strtolower(str_replace('_', ' ', $s))) . '</option>', $assignmentStatuses));
+        $filterBar = '<form method="get" action="/my/assignments" class="filter-bar"><p class="muted">' . e(count($rows)) . ' assignment' . (count($rows) === 1 ? '' : 's') . '</p><div class="search-bar"><input name="q" value="' . e($q) . '" maxlength="120" placeholder="Search by project title" aria-label="Search assignments"><label class="sr-only" for="assignment-status-filter">Status</label><select id="assignment-status-filter" name="status">' . $statusOptions . '</select><button class="btn btn-ghost btn-sm" type="submit">Filter</button>' . ($q !== '' || $statusFilter !== '' ? '<a class="btn btn-ghost btn-sm" href="/my/assignments">Reset</a>' : '') . '</div><a class="btn btn-primary btn-sm" href="/projects">' . ($user['role'] === 'CLIENT' ? 'Find talent' : 'Find work') . '</a></form>';
+        $content = $filterBar . ($rows
+            ? '<section class="panel"><div class="panel-head"><div><h2>Engagements</h2><p class="panel-lede">Work accepted from proposals, newest first.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">' . ($user['role'] === 'CLIENT' ? 'Freelancer' : 'Client') . '</th><th scope="col">Actions</th></tr></thead><tbody>' . implode('', array_map(fn($r) => '<tr><td><a href="/assignments/' . e($r['project_id']) . '">' . e($r['title']) . '</a></td><td><span class="badge">' . e($r['status']) . '</span></td><td>' . e($r['other_party']) . '</td><td><a class="btn btn-ghost btn-sm" href="/assignments/' . e($r['project_id']) . '">Open</a></td></tr>', $rows)) . '</tbody></table></div></section>'
+            : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('layers', 20) . '</span><h2>' . ($q !== '' || $statusFilter !== '' ? 'No matching assignments' : 'No assignments yet') . '</h2><p>' . ($q !== '' || $statusFilter !== '' ? 'Adjust the search or status filter to see more assignments.' : 'Assignments appear when a client accepts your proposal or selects a freelancer.') . '</p><a class="btn btn-ghost" href="' . ($q !== '' || $statusFilter !== '' ? '/my/assignments' : '/projects') . '">' . ($q !== '' || $statusFilter !== '' ? 'Clear filters' : 'Browse projects') . '</a></div>');
         layout('My assignments', $content, ['lede' => 'Project engagements with their live workflow status.']);
         exit;
     }
@@ -695,7 +857,13 @@ try {
         $brief = '<section class="panel mt-4"><div class="panel-head"><div><h2>Project brief</h2><p class="panel-lede">The agreed project description.</p></div><span class="badge">' . e($assignment['status']) . '</span></div><p class="talent-bio">' . nl2br(e($assignment['description'])) . '</p></section>';
         $timelinePanel = '<section class="panel"><div class="panel-head"><div><h2>Workflow timeline</h2><p class="panel-lede">Recorded project status history.</p></div></div>' . $timeline . '</section>';
         $controlsPanel = $controls !== '' ? '<section class="panel"><div class="panel-head"><div><h2>Next actions</h2><p class="panel-lede">Available to your role in the current state.</p></div></div>' . $controls . '</section>' : '';
-        $layout = $summary . $brief . ($controlsPanel !== '' ? '<div class="split-grid mt-4">' . $timelinePanel . $controlsPanel . '</div>' : $timelinePanel) . '<div class="mt-4">' . $paymentPanel . $reviewPanel . $disputePanel . '</div>';
+        $contactPanel = '';
+        if (in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
+            $otherId = (int) $assignment['client_id'] === (int) $user['id'] ? (int) $assignment['freelancer_id'] : (int) $assignment['client_id'];
+            $contactButton = message_contact_button($otherId, 'Message ' . ($user['role'] === 'CLIENT' ? 'freelancer' : 'client'));
+            if ($contactButton !== '') { $contactPanel = '<section class="panel mt-4"><div class="panel-head"><div><h2>Contact</h2><p class="panel-lede">Discuss the work privately.</p></div></div>' . $contactButton . '</section>'; }
+        }
+        $layout = $summary . $brief . ($controlsPanel !== '' ? '<div class="split-grid mt-4">' . $timelinePanel . $controlsPanel . '</div>' : $timelinePanel) . '<div class="mt-4">' . $paymentPanel . $reviewPanel . $disputePanel . '</div>' . $contactPanel;
         layout('Assignment: ' . $assignment['title'], $layout, ['lede' => 'Project delivery from assignment through review and simulated payment.']);
         exit;
     }
@@ -745,6 +913,84 @@ try {
             : $summary . '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('cash', 20) . '</span><h2>No payment records yet</h2><p>Ledger entries appear once an assignment is in place.</p><a class="btn btn-ghost" href="/my/assignments">Open assignments</a></div>';
         layout('Payment information', $content, ['lede' => $intro]);
         exit;
+    }
+
+    if ($path === '/messages' && $method === 'GET' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
+        $isClient = $user['role'] === 'CLIENT';
+        $stmt = app_db()->prepare('SELECT c.id,u.display_name other_name,'
+            . '(SELECT m.body FROM messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) last_body,'
+            . '(SELECT m.created_at FROM messages m WHERE m.conversation_id=c.id ORDER BY m.id DESC LIMIT 1) last_at,'
+            . '(SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id AND m.sender_id<>? AND m.read_at IS NULL) unread '
+            . 'FROM conversations c JOIN users u ON u.id=' . ($isClient ? 'c.freelancer_id' : 'c.client_id') . ' WHERE ' . ($isClient ? 'c.client_id' : 'c.freelancer_id') . '=? ORDER BY c.updated_at DESC');
+        $stmt->execute([$user['id'], $user['id']]);
+        $conversations = $stmt->fetchAll();
+        $content = $conversations
+            ? '<section class="panel"><div class="panel-head"><div><h2>Inbox</h2><p class="panel-lede">Private conversations with your ' . ($isClient ? 'freelancers' : 'clients') . '.</p></div><span class="badge">' . e(count($conversations)) . '</span></div><div class="list-stack">' . implode('', array_map(fn($c) => '<a class="list-row message-row" href="/messages/' . e($c['id']) . '"><div class="list-row-main"><strong>' . e($c['other_name']) . ((int) $c['unread'] > 0 ? ' <span class="badge unread-badge">' . e($c['unread']) . ' new</span>' : '') . '</strong><small>' . e($c['last_body'] !== null ? mb_strimwidth((string) $c['last_body'], 0, 90, '…') : 'No messages yet — say hello.') . '</small></div><div class="list-row-side"><small class="muted">' . e($c['last_at'] !== null ? date('j M Y H:i', strtotime((string) $c['last_at'])) : '') . '</small></div></a>', $conversations)) . '</div></section>'
+            : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('mail', 20) . '</span><h2>No conversations yet</h2><p>' . ($isClient ? 'Start a conversation from a freelancer profile, gig, proposal, assignment or order.' : 'Clients can message you from your gigs and proposals. New conversations appear here.') . '</p><a class="btn btn-ghost" href="' . ($isClient ? '/freelancers' : '/my/gigs') . '">' . ($isClient ? 'Find talent' : 'My gigs') . '</a></div>';
+        layout('Messages', $content, ['lede' => 'Private, asynchronous messages between clients and freelancers.']);
+        exit;
+    }
+
+    if (preg_match('#^/messages/start$#', $path) && $method === 'POST' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
+        verify_csrf();
+        $otherId = (int) ($_POST['user_id'] ?? 0);
+        $db = app_db();
+        $stmt = $db->prepare('SELECT id,role FROM users WHERE id=? AND status=\'ACTIVE\'');
+        $stmt->execute([$otherId]);
+        $other = $stmt->fetch();
+        $expectedRole = $user['role'] === 'CLIENT' ? 'FREELANCER' : 'CLIENT';
+        if (!$other || $other['role'] !== $expectedRole) { http_response_code(422); exit('You can only message ' . ($expectedRole === 'FREELANCER' ? 'freelancers' : 'clients') . '.'); }
+        $clientId = $user['role'] === 'CLIENT' ? (int) $user['id'] : $otherId;
+        $freelancerId = $user['role'] === 'FREELANCER' ? (int) $user['id'] : $otherId;
+        $db->prepare('INSERT IGNORE INTO conversations(client_id,freelancer_id) VALUES(?,?)')->execute([$clientId, $freelancerId]);
+        $find = $db->prepare('SELECT id FROM conversations WHERE client_id=? AND freelancer_id=?');
+        $find->execute([$clientId, $freelancerId]);
+        redirect('/messages/' . (int) $find->fetchColumn());
+    }
+
+    if (preg_match('#^/messages/([1-9][0-9]*)$#', $path, $match) && $method === 'GET' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
+        $conversationId = (int) $match[1];
+        $db = app_db();
+        $stmt = $db->prepare('SELECT c.id,c.client_id,c.freelancer_id,uc.display_name client_name,uf.display_name freelancer_name FROM conversations c JOIN users uc ON uc.id=c.client_id JOIN users uf ON uf.id=c.freelancer_id WHERE c.id=?');
+        $stmt->execute([$conversationId]);
+        $conversation = $stmt->fetch();
+        if (!$conversation || ((int) $conversation['client_id'] !== (int) $user['id'] && (int) $conversation['freelancer_id'] !== (int) $user['id'])) { http_response_code(404); layout('Conversation not found', alert_message('This conversation is not available.')); exit; }
+        $db->prepare('UPDATE messages SET read_at=UTC_TIMESTAMP(6) WHERE conversation_id=? AND sender_id<>? AND read_at IS NULL')->execute([$conversationId, $user['id']]);
+        $stmt = $db->prepare('SELECT m.id,m.sender_id,m.body,m.created_at,m.read_at,u.display_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.id ASC');
+        $stmt->execute([$conversationId]);
+        $messages = $stmt->fetchAll();
+        $otherName = (int) $conversation['client_id'] === (int) $user['id'] ? $conversation['freelancer_name'] : $conversation['client_name'];
+        $lastMineId = 0;
+        foreach ($messages as $m) { if ((int) $m['sender_id'] === (int) $user['id']) { $lastMineId = (int) $m['id']; } }
+        $bubbles = $messages
+            ? '<div class="message-list">' . implode('', array_map(function ($m) use ($user, $lastMineId) {
+                $mine = (int) $m['sender_id'] === (int) $user['id'];
+                $receipt = $mine && (int) $m['id'] === $lastMineId ? '<small class="message-receipt">' . ($m['read_at'] !== null ? 'Read' : 'Delivered') . '</small>' : '';
+                return '<article class="message' . ($mine ? ' mine' : '') . '"><p class="message-body">' . nl2br(e($m['body'])) . '</p><div class="message-meta"><small class="muted">' . e($mine ? 'You' : $m['display_name']) . ' &middot; ' . e(date('j M Y H:i', strtotime((string) $m['created_at']))) . '</small>' . $receipt . '</div></article>';
+            }, $messages)) . '</div>'
+            : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('mail', 20) . '</span><h2>No messages yet</h2><p>Send the first message below. Only you and ' . e($otherName) . ' can read this conversation.</p></div>';
+        $form = '<form method="post" action="/messages/' . $conversationId . '" class="stack mt-4"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><label for="message-body">Message<textarea id="message-body" name="body" rows="3" maxlength="2000" required placeholder="Write a message to ' . e($otherName) . '…"></textarea></label><div class="cluster"><button class="btn btn-primary" type="submit">Send message</button><span class="muted">Up to 2,000 characters. Messages are private to the two participants.</span></div></form>';
+        layout('Conversation with ' . $otherName, '<section class="panel"><div class="panel-head"><div><h2>' . e($otherName) . '</h2><p class="panel-lede">Private conversation.</p></div><a class="btn btn-ghost btn-sm" href="/messages">Back to inbox</a></div>' . $bubbles . $form . '</section>', ['lede' => 'Only the two participants can read or send messages here.']);
+        exit;
+    }
+
+    if (preg_match('#^/messages/([1-9][0-9]*)$#', $path, $match) && $method === 'POST' && in_array($user['role'], ['CLIENT', 'FREELANCER'], true)) {
+        verify_csrf();
+        $conversationId = (int) $match[1];
+        $rawBody = (string) ($_POST['body'] ?? '');
+        if (!mb_check_encoding($rawBody, 'UTF-8')) { http_response_code(422); exit('Messages must use valid UTF-8 text.'); }
+        $body = trim($rawBody);
+        if ($body === '' || mb_strlen($body) > 2000) { http_response_code(422); exit('Messages must be between 1 and 2,000 characters.'); }
+        $db = app_db();
+        $stmt = $db->prepare('SELECT client_id,freelancer_id FROM conversations WHERE id=?');
+        $stmt->execute([$conversationId]);
+        $conversation = $stmt->fetch();
+        if (!$conversation || ((int) $conversation['client_id'] !== (int) $user['id'] && (int) $conversation['freelancer_id'] !== (int) $user['id'])) { http_response_code(403); exit('Forbidden'); }
+        $db->beginTransaction();
+        $db->prepare('INSERT INTO messages(conversation_id,sender_id,body) VALUES(?,?,?)')->execute([$conversationId, $user['id'], $body]);
+        $db->prepare('UPDATE conversations SET updated_at=UTC_TIMESTAMP(6) WHERE id=?')->execute([$conversationId]);
+        $db->commit();
+        redirect('/messages/' . $conversationId);
     }
 
     if ($path === '/admin/activity' && $method === 'GET' && $user['role'] === 'ADMIN') {
@@ -921,7 +1167,7 @@ try {
             . '<section class="panel"><div class="panel-head"><div><h2>Skills and services</h2><p class="panel-lede">Declared expertise from the freelancer profile.</p></div></div>' . $skillHtml . $serviceHtml . '</section>'
             . '<section class="panel"><div class="panel-head"><div><h2>Portfolio</h2><p class="panel-lede">Selected work samples.</p></div></div>' . $portfolioHtml . '</section>'
             . '<section class="panel"><div class="panel-head"><div><h2>Published services</h2><p class="panel-lede">Packaged work available to order.</p></div></div>' . $gigHtml . '</section>'
-            . '</section><aside class="profile-sidebar"><h2>At a glance</h2><div class="profile-stat-grid"><div><strong>' . $rating . '</strong><small>Client rating</small></div><div><strong>' . e($profile['review_count'] ?? 0) . '</strong><small>Reviews</small></div><div><strong>' . e(($profile['completed'] ?? 0)) . '</strong><small>Projects done</small></div></div><p class="muted">' . e($profile['published_gigs']) . ' published gigs</p><a class="btn btn-primary btn-block" href="/gigs">Explore services</a></aside></div>';
+            . '</section><aside class="profile-sidebar"><h2>At a glance</h2><div class="profile-stat-grid"><div><strong>' . $rating . '</strong><small>Client rating</small></div><div><strong>' . e($profile['review_count'] ?? 0) . '</strong><small>Reviews</small></div><div><strong>' . e(($profile['completed'] ?? 0)) . '</strong><small>Projects done</small></div></div><p class="muted">' . e($profile['published_gigs']) . ' published gigs</p>' . ($user['role'] === 'CLIENT' ? '<div class="mt-3">' . message_contact_button($freelancerId, 'Message freelancer') . '</div>' : '') . '<a class="btn btn-primary btn-block" href="/gigs">Explore services</a></aside></div>';
         layout($profile['display_name'] . ' · Freelancer profile', $content, ['lede' => 'Professional profile, recorded ratings and published services.']);
         exit;
     }
@@ -953,7 +1199,21 @@ try {
         $stmt->execute([$user['id']]);
         $rows = $stmt->fetchAll();
         $content = '<div class="filter-bar"><p class="muted">' . e(count($rows)) . ' gig' . (count($rows) === 1 ? '' : 's') . '</p><div class="cluster"><a class="btn btn-primary btn-sm" href="/gigs/new">Create new gig</a><a class="btn btn-ghost btn-sm" href="/gigs">View marketplace</a></div></div>'
-            . ($rows ? '<section class="panel"><div class="panel-head"><div><h2>Your services</h2><p class="panel-lede">Publish, pause or review orders for each gig.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Gig</th><th scope="col">Status</th><th scope="col">Price</th><th scope="col">Orders</th><th scope="col"><span class="sr-only">Visibility</span></th></tr></thead><tbody>' . implode('', array_map(fn($g) => '<tr><td><a href="/gigs/' . e($g['id']) . '">' . e($g['title']) . '</a><br><small class="muted">' . e($g['service_name']) . '</small></td><td><span class="badge">' . e($g['status']) . '</span></td><td class="num">$' . e($g['starting_price']) . '</td><td class="num">' . e($g['order_count']) . '</td><td><form method="post" action="/gigs/' . e($g['id']) . '/status" class="inline"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="status" value="' . ($g['status'] === 'PUBLISHED' ? 'PAUSED' : 'PUBLISHED') . '"><button class="btn btn-ghost btn-sm">' . ($g['status'] === 'PUBLISHED' ? 'Pause' : 'Publish') . '</button></form></td></tr>', $rows)) . '</tbody></table></div></section>' : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('sparkles', 20) . '</span><h2>No gigs yet</h2><p>Package a service with a price and delivery time to appear in the marketplace.</p><a class="btn btn-primary" href="/gigs/new">Create a gig</a></div>');
+            . ($rows ? '<section class="panel"><div class="panel-head"><div><h2>Your services</h2><p class="panel-lede">Edit, publish, pause or archive each gig. Gigs with orders are archived, never deleted.</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Gig</th><th scope="col">Status</th><th scope="col">Price</th><th scope="col">Orders</th><th scope="col">Actions</th></tr></thead><tbody>' . implode('', array_map(function ($g) {
+                $gigId = (int) $g['id'];
+                $statusForm = fn(string $to, string $label, ?string $confirm = null) => '<form method="post" action="/gigs/' . $gigId . '/status" class="inline"' . ($confirm !== null ? ' data-confirm="' . e($confirm) . '"' : '') . '><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="status" value="' . $to . '"><button class="btn btn-ghost btn-sm">' . $label . '</button></form>';
+                $actions = [];
+                if ($g['status'] !== 'ARCHIVED') { $actions[] = '<a class="btn btn-ghost btn-sm" href="/gigs/' . $gigId . '/edit">Edit</a>'; }
+                if ($g['status'] === 'PUBLISHED') { $actions[] = $statusForm('PAUSED', 'Unpublish'); }
+                elseif ($g['status'] === 'PAUSED') { $actions[] = $statusForm('PUBLISHED', 'Republish'); }
+                elseif ($g['status'] === 'DRAFT') { $actions[] = $statusForm('PUBLISHED', 'Publish'); }
+                if ($g['status'] !== 'ARCHIVED') { $actions[] = $statusForm('ARCHIVED', 'Archive', 'Archive this gig? It leaves the marketplace permanently; existing orders are kept.'); }
+                if ($g['status'] === 'DRAFT' && (int) $g['order_count'] === 0) {
+                    $actions[] = '<form method="post" action="/gigs/' . $gigId . '/delete" class="inline" data-confirm="Delete this draft gig permanently? This cannot be undone."><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm">Delete</button></form>';
+                }
+                $note = $g['status'] === 'ARCHIVED' ? '<small class="muted">Archived gigs are read-only.</small>' : '';
+                return '<tr><td><a href="/gigs/' . $gigId . '">' . e($g['title']) . '</a><br><small class="muted">' . e($g['service_name']) . '</small></td><td><span class="badge">' . e($g['status']) . '</span></td><td class="num">$' . e($g['starting_price']) . '</td><td class="num">' . e($g['order_count']) . '</td><td><div class="cluster">' . implode('', $actions) . $note . '</div></td></tr>';
+            }, $rows)) . '</tbody></table></div></section>' : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('sparkles', 20) . '</span><h2>No gigs yet</h2><p>Package a service with a price and delivery time to appear in the marketplace.</p><a class="btn btn-primary" href="/gigs/new">Create a gig</a></div>');
         layout('Manage my gigs', $content, ['lede' => 'Your packaged services and their order volume.']);
         exit;
     }
@@ -997,6 +1257,93 @@ try {
         redirect('/gigs/' . $gigId);
     }
 
+    if (preg_match('#^/gigs/([1-9][0-9]*)/edit$#', $path, $match) && $method === 'GET' && $user['role'] === 'FREELANCER') {
+        $gigId = (int) $match[1];
+        $stmt = app_db()->prepare('SELECT * FROM gigs WHERE id=? AND freelancer_id=?');
+        $stmt->execute([$gigId, $user['id']]);
+        $gig = $stmt->fetch();
+        if (!$gig) { http_response_code(403); layout('Not allowed', alert_message('You can only edit your own gigs.')); exit; }
+        if ($gig['status'] === 'ARCHIVED') { http_response_code(422); layout('Gig archived', alert_message('Archived gigs can no longer be edited.') . '<p><a href="/my/gigs">Back to my gigs</a></p>'); exit; }
+        $services = app_db()->query('SELECT id,name FROM ai_services WHERE is_active=1 ORDER BY name')->fetchAll();
+        $serviceOptions = implode('', array_map(fn($s) => '<option value="' . e($s['id']) . '"' . ((int) $s['id'] === (int) $gig['service_id'] ? ' selected' : '') . '>' . e($s['name']) . '</option>', $services));
+        $packages = app_db()->prepare('SELECT * FROM gig_packages WHERE gig_id=? ORDER BY sort_order');
+        $packages->execute([$gigId]);
+        $packagePanels = implode('', array_map(fn($p) => '<section class="panel"><div class="panel-head"><div><p class="eyebrow">Package</p><h2>' . e($p['package_code']) . ' package</h2><p class="panel-lede">Existing orders keep their originally agreed price and delivery terms.</p></div></div><div class="grid">'
+            . '<label for="pkg-name-' . e($p['id']) . '">Package name<input id="pkg-name-' . e($p['id']) . '" name="pkg[' . e($p['id']) . '][name]" maxlength="80" value="' . e($p['name']) . '" required></label>'
+            . '<label for="pkg-price-' . e($p['id']) . '">Price (USD)<input id="pkg-price-' . e($p['id']) . '" type="number" step="0.01" min="1" name="pkg[' . e($p['id']) . '][price]" value="' . e($p['price']) . '" required></label>'
+            . '<label for="pkg-days-' . e($p['id']) . '">Delivery days<input id="pkg-days-' . e($p['id']) . '" type="number" min="1" max="365" name="pkg[' . e($p['id']) . '][delivery_days]" value="' . e($p['delivery_days']) . '" required></label>'
+            . '<label for="pkg-revisions-' . e($p['id']) . '">Revisions<input id="pkg-revisions-' . e($p['id']) . '" type="number" min="0" max="99" name="pkg[' . e($p['id']) . '][revisions]" value="' . e($p['revisions']) . '" required></label></div>'
+            . '<label for="pkg-description-' . e($p['id']) . '">Package description<textarea id="pkg-description-' . e($p['id']) . '" name="pkg[' . e($p['id']) . '][description]" rows="3" maxlength="1000" required>' . e($p['description']) . '</textarea></label></section>', $packages->fetchAll()));
+        $form = '<form method="post" action="/gigs/' . $gigId . '/edit" class="stack"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '">'
+            . '<section class="panel"><div class="panel-head"><div><p class="eyebrow">Overview</p><h2>Describe the service</h2><p class="panel-lede">Lead with the outcome the client receives.</p></div><span class="badge">' . e($gig['status']) . '</span></div>'
+            . '<label for="gig-title">Gig title<input id="gig-title" name="title" maxlength="120" value="' . e($gig['title']) . '" required></label>'
+            . '<label for="gig-service">Service<select id="gig-service" name="service_id" required>' . $serviceOptions . '</select></label>'
+            . '<label for="gig-description">Description<textarea id="gig-description" name="description" rows="7" maxlength="4000" minlength="50" required>' . e($gig['description']) . '</textarea></label>'
+            . '<div class="grid"><label for="gig-price">Starting price (USD)<input id="gig-price" type="number" step="0.01" min="1" name="starting_price" value="' . e($gig['starting_price']) . '" required></label>'
+            . '<label for="gig-days">Delivery days<input id="gig-days" type="number" min="1" max="365" name="delivery_days" value="' . e($gig['delivery_days']) . '" required></label></div></section>'
+            . $packagePanels
+            . '<section class="panel"><div class="panel-head"><div><p class="eyebrow">Review</p><h2>Save changes</h2><p class="panel-lede">Published gigs stay visible with the updated details.</p></div></div><div class="cluster"><button class="btn btn-primary" type="submit">Save changes</button><a class="btn btn-ghost" href="/gigs/' . $gigId . '">Cancel</a></div></section>'
+            . '</form>';
+        layout('Edit gig', $form, ['lede' => 'Update the service details and package terms.']);
+        exit;
+    }
+
+    if (preg_match('#^/gigs/([1-9][0-9]*)/edit$#', $path, $match) && $method === 'POST' && $user['role'] === 'FREELANCER') {
+        verify_csrf();
+        $gigId = (int) $match[1];
+        $db = app_db();
+        $stmt = $db->prepare('SELECT status FROM gigs WHERE id=? AND freelancer_id=?');
+        $stmt->execute([$gigId, $user['id']]);
+        $status = $stmt->fetchColumn();
+        if ($status === false) { http_response_code(403); exit('Forbidden'); }
+        if ($status === 'ARCHIVED') { http_response_code(422); exit('Archived gigs can no longer be edited.'); }
+        $title = trim((string) ($_POST['title'] ?? ''));
+        $description = trim((string) ($_POST['description'] ?? ''));
+        $price = (float) ($_POST['starting_price'] ?? 0);
+        $days = (int) ($_POST['delivery_days'] ?? 0);
+        $serviceId = (int) ($_POST['service_id'] ?? 0);
+        if ($title === '' || mb_strlen($title) > 120 || mb_strlen($description) < 50 || $price <= 0 || $days < 1 || $days > 365) { http_response_code(422); exit('Complete the gig details with a valid description, price and delivery time.'); }
+        $svc = $db->prepare('SELECT id FROM ai_services WHERE id=? AND is_active=1');
+        $svc->execute([$serviceId]);
+        if (!$svc->fetch()) { http_response_code(422); exit('Choose an active service category.'); }
+        $pkgStmt = $db->prepare('SELECT id FROM gig_packages WHERE gig_id=? ORDER BY sort_order');
+        $pkgStmt->execute([$gigId]);
+        $pkgInput = (array) ($_POST['pkg'] ?? []);
+        $updates = [];
+        foreach ($pkgStmt->fetchAll() as $p) {
+            $in = (array) ($pkgInput[$p['id']] ?? []);
+            $name = trim((string) ($in['name'] ?? ''));
+            $desc = trim((string) ($in['description'] ?? ''));
+            $pPrice = (float) ($in['price'] ?? 0);
+            $pDays = (int) ($in['delivery_days'] ?? 0);
+            $rev = (int) ($in['revisions'] ?? -1);
+            if ($name === '' || mb_strlen($name) > 80 || $desc === '' || mb_strlen($desc) > 1000 || $pPrice <= 0 || $pDays < 1 || $pDays > 365 || $rev < 0 || $rev > 99) { http_response_code(422); exit('Complete every package with a valid name, description, price, delivery time and revisions.'); }
+            $updates[] = [$name, $desc, number_format($pPrice, 2, '.', ''), $pDays, $rev, $p['id']];
+        }
+        $db->beginTransaction();
+        $db->prepare('UPDATE gigs SET title=?,service_id=?,description=?,starting_price=?,delivery_days=? WHERE id=? AND freelancer_id=?')->execute([$title, $serviceId, $description, number_format($price, 2, '.', ''), $days, $gigId, $user['id']]);
+        $pkgUpdate = $db->prepare('UPDATE gig_packages SET name=?,description=?,price=?,delivery_days=?,revisions=? WHERE id=? AND gig_id=' . $gigId);
+        foreach ($updates as $u) { $pkgUpdate->execute($u); }
+        $db->commit();
+        redirect('/gigs/' . $gigId);
+    }
+
+    if (preg_match('#^/gigs/([1-9][0-9]*)/delete$#', $path, $match) && $method === 'POST' && $user['role'] === 'FREELANCER') {
+        verify_csrf();
+        $gigId = (int) $match[1];
+        $db = app_db();
+        $db->beginTransaction();
+        $stmt = $db->prepare('SELECT status,(SELECT COUNT(*) FROM gig_orders o WHERE o.gig_id=gigs.id) order_count FROM gigs WHERE id=? AND freelancer_id=? FOR UPDATE');
+        $stmt->execute([$gigId, $user['id']]);
+        $gig = $stmt->fetch();
+        if (!$gig) { $db->rollBack(); http_response_code(403); exit('Forbidden'); }
+        if ($gig['status'] !== 'DRAFT' || (int) $gig['order_count'] > 0) { $db->rollBack(); http_response_code(422); exit('Only draft gigs without orders can be deleted. Pause or archive this gig instead.'); }
+        $db->prepare('DELETE FROM gig_packages WHERE gig_id=?')->execute([$gigId]);
+        $db->prepare('DELETE FROM gigs WHERE id=? AND freelancer_id=?')->execute([$gigId, $user['id']]);
+        $db->commit();
+        redirect('/my/gigs');
+    }
+
     if (preg_match('#^/gigs/([1-9][0-9]*)$#', $path, $match) && $method === 'GET') {
         $gigId = (int) $match[1];
         $stmt = app_db()->prepare('SELECT g.*,s.name service_name,u.display_name freelancer_name FROM gigs g JOIN ai_services s ON s.id=g.service_id JOIN users u ON u.id=g.freelancer_id WHERE g.id=?');
@@ -1007,18 +1354,43 @@ try {
         $packages->execute([$gigId]);
         $packageRows = $packages->fetchAll();
         $packageCards = implode('', array_map(fn($p) => '<article class="package-card"><div class="project-top"><span class="badge">' . e($p['package_code']) . '</span><span class="muted">' . e($p['delivery_days']) . ' days &middot; ' . e($p['revisions']) . ' revision' . ((int) $p['revisions'] === 1 ? '' : 's') . '</span></div><h3>' . e($p['name']) . '</h3><div class="metric">$' . e($p['price']) . '</div><p>' . e($p['description']) . '</p>' . ($user['role'] === 'CLIENT' && (int) $gig['freelancer_id'] !== (int) $user['id'] ? '<form method="post" action="/gigs/' . $gigId . '/order"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="package_id" value="' . e($p['id']) . '"><label for="requirements-' . e($p['id']) . '">Requirements<textarea id="requirements-' . e($p['id']) . '" name="requirements" minlength="20" maxlength="2000" required placeholder="Tell the freelancer what you need."></textarea></label><button class="btn btn-primary btn-block">Order package</button></form>' : '') . '</article>', $packageRows));
-        $ownerActions = (int) $gig['freelancer_id'] === (int) $user['id'] ? '<div class="actions"><a class="btn btn-ghost btn-sm" href="/my/gigs">Back to my gigs</a><form method="post" action="/gigs/' . $gigId . '/status"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="status" value="' . ($gig['status'] === 'PUBLISHED' ? 'PAUSED' : 'PUBLISHED') . '"><button class="btn btn-ghost btn-sm">' . ($gig['status'] === 'PUBLISHED' ? 'Pause gig' : 'Publish gig') . '</button></form></div>' : '';
-        $header = '<section class="panel gig-detail-head">' . aifl_gig_art((string) $gig['service_name']) . '<div class="gig-detail-body"><p class="talent-bio">' . nl2br(e($gig['description'])) . '</p><div class="talent-stats"><div><strong>' . e($gig['freelancer_name']) . '</strong><small>Freelancer</small></div><div><strong>' . e($gig['delivery_days']) . ' days</strong><small>Delivery</small></div><div><strong>$' . e($gig['starting_price']) . '</strong><small>Starting at</small></div></div>' . $ownerActions . '</div></section>';
+        $ownerActions = '';
+        if ((int) $gig['freelancer_id'] === (int) $user['id']) {
+            $orderCountStmt = app_db()->prepare('SELECT COUNT(*) FROM gig_orders WHERE gig_id=?');
+            $orderCountStmt->execute([$gigId]);
+            $orderCount = (int) $orderCountStmt->fetchColumn();
+            $parts = ['<a class="btn btn-ghost btn-sm" href="/my/gigs">Back to my gigs</a>'];
+            if ($gig['status'] !== 'ARCHIVED') {
+                $parts[] = '<a class="btn btn-ghost btn-sm" href="/gigs/' . $gigId . '/edit">Edit gig</a>';
+                $toggle = $gig['status'] === 'PUBLISHED' ? ['PAUSED', 'Unpublish gig'] : ($gig['status'] === 'PAUSED' ? ['PUBLISHED', 'Republish gig'] : ['PUBLISHED', 'Publish gig']);
+                $parts[] = '<form method="post" action="/gigs/' . $gigId . '/status"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="status" value="' . $toggle[0] . '"><button class="btn btn-ghost btn-sm">' . $toggle[1] . '</button></form>';
+                $parts[] = '<form method="post" action="/gigs/' . $gigId . '/status" data-confirm="Archive this gig? It leaves the marketplace permanently; existing orders are kept."><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="status" value="ARCHIVED"><button class="btn btn-ghost btn-sm">Archive gig</button></form>';
+                if ($gig['status'] === 'DRAFT' && $orderCount === 0) {
+                    $parts[] = '<form method="post" action="/gigs/' . $gigId . '/delete" data-confirm="Delete this draft gig permanently? This cannot be undone."><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><button class="btn btn-ghost btn-sm">Delete draft</button></form>';
+                }
+            } else {
+                $parts[] = '<span class="muted">Archived gigs are read-only. Existing orders are unaffected.</span>';
+            }
+            $ownerActions = '<div class="actions">' . implode('', $parts) . '</div>';
+        }
+        $contactAction = $user['role'] === 'CLIENT' && (int) $gig['freelancer_id'] !== (int) $user['id'] ? '<div class="actions">' . message_contact_button((int) $gig['freelancer_id'], 'Message freelancer') . '</div>' : '';
+        $header = '<section class="panel gig-detail-head">' . aifl_gig_art((string) $gig['service_name']) . '<div class="gig-detail-body"><p class="talent-bio">' . nl2br(e($gig['description'])) . '</p><div class="talent-stats"><div><strong>' . e($gig['freelancer_name']) . '</strong><small>Freelancer</small></div><div><strong>' . e($gig['delivery_days']) . ' days</strong><small>Delivery</small></div><div><strong>$' . e($gig['starting_price']) . '</strong><small>Starting at</small></div></div>' . $ownerActions . $contactAction . '</div></section>';
         layout($gig['title'], $header . '<div class="section-heading mt-4"><h2>Choose a package</h2><p class="muted">Package price and delivery terms are recorded with the order.</p></div><div class="grid">' . $packageCards . '</div>', ['lede' => 'Packaged AI service by ' . $gig['freelancer_name'] . '.']);
         exit;
     }
 
     if (preg_match('#^/gigs/([1-9][0-9]*)/status$#', $path, $match) && $method === 'POST') {
         verify_csrf();
+        $gigId = (int) $match[1];
         $status = (string) ($_POST['status'] ?? '');
-        if (!in_array($status, ['PUBLISHED', 'PAUSED', 'ARCHIVED'], true)) { http_response_code(422); exit('Invalid gig status'); }
-        app_db()->prepare('UPDATE gigs SET status=? WHERE id=? AND freelancer_id=?')->execute([$status, (int) $match[1], $user['id']]);
-        redirect('/gigs/' . (int) $match[1]);
+        $stmt = app_db()->prepare('SELECT status FROM gigs WHERE id=? AND freelancer_id=?');
+        $stmt->execute([$gigId, $user['id']]);
+        $current = $stmt->fetchColumn();
+        if ($current === false) { http_response_code(403); exit('Forbidden'); }
+        $allowed = ['DRAFT' => ['PUBLISHED', 'ARCHIVED'], 'PUBLISHED' => ['PAUSED', 'ARCHIVED'], 'PAUSED' => ['PUBLISHED', 'ARCHIVED'], 'ARCHIVED' => []];
+        if (!in_array($status, $allowed[$current] ?? [], true)) { http_response_code(422); exit('A gig cannot move from ' . $current . ' to ' . ($status !== '' ? $status : 'that status') . '.'); }
+        app_db()->prepare('UPDATE gigs SET status=? WHERE id=? AND freelancer_id=?')->execute([$status, $gigId, $user['id']]);
+        redirect('/gigs/' . $gigId);
     }
 
     if (preg_match('#^/gigs/([1-9][0-9]*)/order$#', $path, $match) && $method === 'POST' && $user['role'] === 'CLIENT') {
@@ -1035,12 +1407,22 @@ try {
 
     if ($path === '/my/orders' && $method === 'GET') {
         $column = $user['role'] === 'FREELANCER' ? 'o.freelancer_id' : 'o.client_id';
-        $stmt = app_db()->prepare("SELECT o.id,o.status,o.agreed_price,o.created_at,g.title,u.display_name other_party FROM gig_orders o JOIN gigs g ON g.id=o.gig_id JOIN users u ON u.id=" . ($user['role'] === 'FREELANCER' ? 'o.client_id' : 'o.freelancer_id') . " WHERE {$column}=? ORDER BY o.created_at DESC");
-        $stmt->execute([$user['id']]);
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $statusFilter = (string) ($_GET['status'] ?? '');
+        $orderStatuses = ['PENDING', 'IN_PROGRESS', 'DELIVERED', 'REVISION_REQUESTED', 'COMPLETED', 'CANCELLED'];
+        if (!in_array($statusFilter, $orderStatuses, true)) { $statusFilter = ''; }
+        $where = $column . '=?';
+        $params = [$user['id']];
+        if ($q !== '') { $where .= ' AND g.title LIKE ?'; $params[] = '%' . $q . '%'; }
+        if ($statusFilter !== '') { $where .= ' AND o.status=?'; $params[] = $statusFilter; }
+        $stmt = app_db()->prepare("SELECT o.id,o.status,o.agreed_price,o.created_at,g.title,u.display_name other_party FROM gig_orders o JOIN gigs g ON g.id=o.gig_id JOIN users u ON u.id=" . ($user['role'] === 'FREELANCER' ? 'o.client_id' : 'o.freelancer_id') . " WHERE {$where} ORDER BY o.created_at DESC");
+        $stmt->execute($params);
         $orders = $stmt->fetchAll();
-        $content = $orders
-            ? '<section class="panel"><div class="panel-head"><div><h2>Order queue</h2><p class="panel-lede">' . ($user['role'] === 'FREELANCER' ? 'Client orders for your published gigs.' : 'Your purchases from freelancer gigs.') . '</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Gig</th><th scope="col">' . ($user['role'] === 'FREELANCER' ? 'Client' : 'Freelancer') . '</th><th scope="col">Price</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>' . implode('', array_map(fn($o) => '<tr><td><a href="/orders/' . e($o['id']) . '">' . e($o['title']) . '</a><br><small class="muted">' . e(date('j M Y', strtotime((string) $o['created_at']))) . '</small></td><td>' . e($o['other_party']) . '</td><td class="num">$' . e($o['agreed_price']) . '</td><td><span class="badge">' . e($o['status']) . '</span></td><td><a class="btn btn-ghost btn-sm" href="/orders/' . e($o['id']) . '">Open</a></td></tr>', $orders)) . '</tbody></table></div></section>'
-            : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('briefcase', 20) . '</span><h2>No orders yet</h2><p>' . ($user['role'] === 'FREELANCER' ? 'Orders appear when a client purchases one of your gig packages.' : 'Explore the gig marketplace to purchase a packaged service.') . '</p><a class="btn btn-primary" href="/gigs">Explore services</a></div>';
+        $statusOptions = '<option value="">All statuses</option>' . implode('', array_map(fn($s) => '<option value="' . $s . '"' . ($s === $statusFilter ? ' selected' : '') . '>' . ucwords(strtolower(str_replace('_', ' ', $s))) . '</option>', $orderStatuses));
+        $filterBar = '<form method="get" action="/my/orders" class="filter-bar"><p class="muted">' . e(count($orders)) . ' order' . (count($orders) === 1 ? '' : 's') . '</p><div class="search-bar"><input name="q" value="' . e($q) . '" maxlength="120" placeholder="Search by gig title" aria-label="Search orders"><label class="sr-only" for="order-status-filter">Status</label><select id="order-status-filter" name="status">' . $statusOptions . '</select><button class="btn btn-ghost btn-sm" type="submit">Filter</button>' . ($q !== '' || $statusFilter !== '' ? '<a class="btn btn-ghost btn-sm" href="/my/orders">Reset</a>' : '') . '</div><a class="btn btn-primary btn-sm" href="' . ($user['role'] === 'FREELANCER' ? '/my/gigs' : '/gigs') . '">' . ($user['role'] === 'FREELANCER' ? 'My gigs' : 'Explore services') . '</a></form>';
+        $content = $filterBar . ($orders
+            ? '<section class="panel"><div class="panel-head"><div><h2>Order queue</h2><p class="panel-lede">' . ($user['role'] === 'FREELANCER' ? 'Client orders for your published gigs.' : 'Your purchases from freelancer gigs.') . '</p></div></div><div class="table-wrap"><table><thead><tr><th scope="col">Gig</th><th scope="col">' . ($user['role'] === 'FREELANCER' ? 'Client' : 'Freelancer') . '</th><th scope="col">Price</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>' . implode('', array_map(fn($o) => '<tr><td><a href="/orders/' . e($o['id']) . '">' . e($o['title']) . '</a><br><small class="muted">' . e(date('j M Y', strtotime((string) $o['created_at']))) . '</small></td><td>' . e($o['other_party']) . '</td><td class="num">$' . e($o['agreed_price']) . '</td><td><span class="badge">' . e($o['status']) . '</span></td><td><a class="btn btn-ghost btn-sm" href="/orders/' . e($o['id']) . '">Open</a></td></tr>', $orders)) . '</tbody></table></div></section>'
+            : '<div class="empty-state"><span class="empty-glyph">' . aifl_icon('briefcase', 20) . '</span><h2>' . ($q !== '' || $statusFilter !== '' ? 'No matching orders' : 'No orders yet') . '</h2><p>' . ($q !== '' || $statusFilter !== '' ? 'Adjust the search or status filter to see more orders.' : ($user['role'] === 'FREELANCER' ? 'Orders appear when a client purchases one of your gig packages.' : 'Explore the gig marketplace to purchase a packaged service.')) . '</p><a class="btn btn-primary" href="' . ($q !== '' || $statusFilter !== '' ? '/my/orders' : '/gigs') . '">' . ($q !== '' || $statusFilter !== '' ? 'Clear filters' : 'Explore services') . '</a></div>');
         layout('My orders', $content, ['lede' => 'Packaged service orders with their delivery status.']);
         exit;
     }
@@ -1052,7 +1434,7 @@ try {
         if (!$order || !in_array((int) $user['id'], [(int) $order['client_id'], (int) $order['freelancer_id']], true)) { http_response_code(404); layout('Order not found', alert_message('This order is not available.')); exit; }
         $controls = '';
         if ((int) $user['id'] === (int) $order['freelancer_id']) {
-            if ($order['status'] === 'PENDING') $controls .= '<form method="post" action="/orders/' . e($order['id']) . '/action"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="action" value="start"><button>Accept and start</button></form>';
+            if ($order['status'] === 'PENDING') $controls .= '<form method="post" action="/orders/' . e($order['id']) . '/action"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="action" value="start"><button class="btn btn-primary" type="submit">Accept and start</button></form>';
             if (in_array($order['status'], ['IN_PROGRESS','REVISION_REQUESTED'], true)) $controls .= '<form method="post" action="/orders/' . e($order['id']) . '/action" class="stack"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="action" value="deliver"><label for="order-delivery-note">Delivery note<textarea id="order-delivery-note" name="delivery_note" minlength="20" maxlength="4000" required></textarea></label><button class="btn btn-primary" type="submit">Submit delivery</button></form>';
         }
         if ((int) $user['id'] === (int) $order['client_id'] && $order['status'] === 'DELIVERED') $controls .= '<div class="actions"><form method="post" action="/orders/' . e($order['id']) . '/action"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="action" value="complete"><button class="btn btn-primary" type="submit">Accept delivery</button></form></div><form method="post" action="/orders/' . e($order['id']) . '/action" class="stack"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="action" value="revision"><label for="order-revision-reason">Revision request<textarea id="order-revision-reason" name="revision_reason" minlength="20" maxlength="2000" required></textarea></label><button class="btn btn-ghost" type="submit">Request revision</button></form>';
@@ -1074,7 +1456,10 @@ try {
             $paymentPanel .= '<form method="post" action="/orders/' . e($order['id']) . '/payments" class="stack mt-4"><input type="hidden" name="csrf" value="' . e(csrf_token()) . '"><input type="hidden" name="reference" value="' . e(sprintf('%08d-%04d-%04d-%04d-%012d', random_int(0, 99999999), random_int(0, 9999), random_int(0, 9999), random_int(0, 9999), random_int(0, 999999999999))) . '"><label for="order-payment-amount">Amount<input id="order-payment-amount" type="number" step="0.01" min="0.01" max="' . e($ledger['available_to_submit']) . '" name="amount" required></label><label for="order-payment-memo">Memo<input id="order-payment-memo" name="memo" maxlength="250"></label><div class="cluster"><button class="btn btn-primary" type="submit">Submit simulated payment</button><span class="muted">Recorded for analysis only.</span></div></form>';
         }
         $paymentPanel .= '</section>';
-        layout('Order #' . $order['id'], $meta . $brief . $controlsPanel . $paymentPanel, ['lede' => 'Client: ' . $order['client_name'] . ' · Freelancer: ' . $order['freelancer_name']]);
+        $otherId = (int) $order['client_id'] === (int) $user['id'] ? (int) $order['freelancer_id'] : (int) $order['client_id'];
+        $contactButton = message_contact_button($otherId, 'Message ' . ($user['role'] === 'CLIENT' ? 'freelancer' : 'client'));
+        $contactPanel = $contactButton !== '' ? '<section class="panel mt-4"><div class="panel-head"><div><h2>Contact</h2><p class="panel-lede">Discuss the order privately.</p></div></div>' . $contactButton . '</section>' : '';
+        layout('Order #' . $order['id'], $meta . $brief . $controlsPanel . $paymentPanel . $contactPanel, ['lede' => 'Client: ' . $order['client_name'] . ' · Freelancer: ' . $order['freelancer_name']]);
         exit;
     }
 
