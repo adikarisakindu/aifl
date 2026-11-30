@@ -10,8 +10,11 @@ Severity scale: **Critical** = blocks submission or breaks a core workflow · **
 This report is a dated snapshot (2026-11-28); the findings below are retained as history. Three items were resolved afterwards and are no longer limitations:
 
 - **5.1 gig revenue missing from ledger/reports — RESOLVED** by migration 003 (Option A): `payments` may target `gig_orders`, clients post and admins decide gig order payments, and gig revenue surfaces in `/my/payments` (gig order ledger from `v_gig_order_payment_summary`), admin payment operations, and manager reports (`sp_payment_revenue_report` joins `gig_orders`/`gigs`).
-- **5.2 stored procedures never called — RESOLVED**: `/reports` executes `CALL sp_payment_revenue_report(...)` ([public/index.php:1636](file:///C:/devs/AIFL/public/index.php#L1636)); regression R18 covers it. The other three procedures remain DB-layer helpers — the brief's "exist and be demonstrated" requirement is met.
-- **6.1 proposal withdraw → resubmit impossible — RESOLVED**: the submission handler now updates the `WITHDRAWN` row back to `SUBMITTED` instead of re-inserting ([public/index.php:735-737](file:///C:/devs/AIFL/public/index.php#L735-L737)), so `uq_proposals_project_freelancer` no longer blocks resubmission (regression R1–R3).
+- **5.2 stored procedures never called — RESOLVED**: `/reports` executes `CALL sp_payment_revenue_report(...)` ([public/index.php](../public/index.php)); regression R18 covers it. The other three procedures remain DB-layer helpers — the brief's "exist and be demonstrated" requirement is met.
+- **6.1 proposal withdraw → resubmit impossible — RESOLVED**: the submission handler now updates the `WITHDRAWN` row back to `SUBMITTED` instead of re-inserting ([public/index.php](../public/index.php)), so `uq_proposals_project_freelancer` no longer blocks resubmission (regression R1–R3).
+- **6.2 invalid CSRF returned 500 — RESOLVED**: `verify_csrf()` now throws a typed `CsrfException` handled as **403**; unexpected exceptions still return 500.
+- **Schema counts**: this report's 22-table / 2-view snapshot predates migrations 003–004. The final schema is **24 tables and 3 views** (plus 2 triggers, 2 functions, 4 procedures); see `docs/TECHNICAL-DOCUMENTATION.md`.
+- **AI usage**: this audit was a guidance-only phase. Implementation was subsequently performed directly by AI coding tools under the module leader's special permission, recorded in `docs/TECHNICAL-DOCUMENTATION.md` §12 and the Git history.
 
 ---
 
@@ -82,7 +85,7 @@ Cross-role workflow proven end-to-end on `aifl_audit` (project 19): create→pub
 | # | Bug | Severity | Evidence |
 |---|-----|----------|----------|
 | 6.1 | **Withdraw → resubmit proposal impossible.** `uq_proposals_project_freelancer` (01_tables.sql:169) blocks the second INSERT; UI still shows the resubmit form; user gets a 200 "Proposal already exists" alert | **High** | Isolated test: withdraw 303, resubmit → duplicate-key 1062 caught at index.php:1062 |
-| 6.2 | Invalid CSRF token returns **HTTP 500** (generic error page) instead of 403 | Medium | `csrf=invalid-token` POST → 500 |
+| 6.2 | Invalid CSRF token returns **HTTP 500** (generic error page) instead of 403 | Medium — **resolved 2026-11-29 (403)** | `csrf=invalid-token` POST → 500 |
 | 6.3 | Role-restricted routes return 404 rather than 403 (e.g. client→`/gigs` POST, manager→admin confirm) | Low | Consistent behaviour; arguably deliberate non-disclosure. Document, don't necessarily change |
 | 6.4 | Duplicate display names ("Demo Client") allowed; confusing in directories | Low | Live DB |
 
@@ -105,7 +108,7 @@ Problems: 6.2 (CSRF 500) above; no login rate limiting (Low — acceptable for a
 | ≥10 sample records per table | ✅ every table on live DB |
 | ≥2 triggers | ✅ 2 (`trg_assignments_ai_project_state`, `trg_payments_bu_decision_guard`) — both fired correctly in tests |
 | ≥2 UDFs | ✅ 2 (`fn_platform_fee`, `fn_freelancer_rating`) — both used by PHP |
-| ≥2 views | ✅ 2 (`v_assignment_payment_summary`, `v_freelancer_project_summary`) — both used by PHP |
+| ≥2 views | ✅ 3 in the final schema (`v_assignment_payment_summary`, `v_gig_order_payment_summary`, `v_freelancer_project_summary`) — all used by PHP; this snapshot verified the first and third |
 | ≥2 stored procedures | ✅ 4 exist & execute (`sp_create_project`, `sp_accept_proposal`, `sp_decide_payment`, `sp_payment_revenue_report`) — ✅ `sp_payment_revenue_report` is called from `/reports` (5.2 resolved); the other three remain DB-layer helpers |
 | DB-backed reporting | ✅ manager/admin reports read views + UDF; figures match DB exactly |
 

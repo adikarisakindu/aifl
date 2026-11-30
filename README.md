@@ -4,6 +4,8 @@ AIFL is a greenfield AI freelancing marketplace built for the PUSL2019 coursewor
 
 **Main application URL:** <http://localhost:8080/> · Health check: <http://localhost:8080/healthz>
 
+**Documentation:** [technical documentation](docs/TECHNICAL-DOCUMENTATION.md) (architecture, database, security, testing, AI usage record) and the [coursework report guide](docs/REPORT-GUIDE.md). Files under `design/` are dated historical records, labelled as such; the original planning document was archived privately and is not part of the repository.
+
 ## Features
 
 - **Accounts and roles.** Registration and login for clients and freelancers; admin and manager accounts from the seed. Server-side authorization and ownership checks on every route; CSRF tokens on all state-changing forms.

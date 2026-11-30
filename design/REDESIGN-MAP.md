@@ -1,5 +1,7 @@
 # AIFL — Asset Inventory & Route-by-Route Redesign Map
 
+> **Historical design plan:** describes the pre-redesign state (light theme, `#2447E0`) and the staged migration. The redesign was implemented; current specification: `docs/TECHNICAL-DOCUMENTATION.md`.
+
 Companion to `design/ART-DIRECTION.md`. This map covers **how the approved direction would be
 applied to the assessed PHP application**, stage by stage, without replacing its architecture or
 business logic.

@@ -1,5 +1,7 @@
 # Homepage → PHP Application Integration Notes
 
+> **Historical record:** this note describes the 2026-11-28 integration snapshot. The invalid-CSRF behaviour recorded here (500) was later fixed to 403 (typed `CsrfException`). Current behaviour: `docs/TECHNICAL-DOCUMENTATION.md`.
+
 Date: 2026-11-28 · Scope: functional integration only; no backend logic or database changes.
 
 ---
@@ -180,14 +182,13 @@ was not modified.
 | Gig lifecycle | Create draft → publish → client order → start → deliver → revision → redeliver → complete: all 303 |
 | Signed-in `/login` and `/register` | 303 → `/dashboard` |
 | Guest `/dashboard` | 303 → `/login` |
-| Invalid CSRF token | Request rejected (still renders the pre-existing 500) |
+| Invalid CSRF token | Request rejected (was 500 at this date; **fixed 2026-11-29 → 403**) |
 | Layout probes (1440/1024/768/390/360) | `scrollWidth == clientWidth` on login, register, dashboards, marketplaces, profile, payments, orders, assignments, admin, reports and 404 |
 | Homepage `GET /` | 200, unchanged |
 
 ### Defects recorded separately (pre-existing, not fixed)
 
-1. **Invalid CSRF renders 500.** `verify_csrf()` sets 403 then throws; the catch-all turns it into a
-   500 page. Tokens are still enforced.
+1. **Invalid CSRF renders 500.** *(Resolved 2026-11-29: typed `CsrfException` → 403, unexpected errors → 500.)* `verify_csrf()` sets 403 then throws; the catch-all turns it into a 500 page. Tokens are still enforced.
 2. **Role-only routes return 404 rather than 403.** Unmatched role branches fall through to the
    router's not-found handler. Access is still denied.
 3. **Registration role control (fixed presentation-wise).** The legacy register form used a

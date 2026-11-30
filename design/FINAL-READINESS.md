@@ -2,7 +2,7 @@
 
 Date: 2026-11-28 · Builds on `design/AUDIT-REPORT-V1.md` · Evidence: `design/evidence/audit-v1/` (52 screenshots)
 Live app :8080 (`aifl`) · Isolated audit app :8081 (`aifl-audit`, DB `aifl_audit`). No live data was reset or deleted.
-Backend corrections below were **guidance for implementation** at the time of writing. Status update 2026-11-30: tasks 2–7 are implemented and verified (migration 003 live on 2026-11-29, management/messaging work on 2026-11-30; regression 139/139 on the audit stack). This document is retained as the historical plan.
+Backend corrections below were **guidance for implementation** at the time of writing. Status update 2026-11-30: tasks 2–7 are implemented and verified (migration 003 live on 2026-11-29, management/messaging work on 2026-11-30; regression 139/139 on the audit stack). This document is retained as a **historical record, not the current specification** — see `docs/TECHNICAL-DOCUMENTATION.md`. AI usage: the guidance-only phase described here was followed by direct AI implementation under the module leader's special permission (technical documentation §12).
 
 ---
 
@@ -44,7 +44,7 @@ Why this satisfies every requirement:
 **Files:** `public/index.php` only (~562–583). No schema change.
 **Regression tests (isolated DB):** submit→withdraw→resubmit succeeds and row is SUBMITTED with new bid/note; second active submit → "already exists"; resubmit with bid outside budget / note <30 chars / days 0 → validation page; accept a proposal then attempt withdraw → 409; attempt resubmit on ACCEPTED/REJECTED → blocked; non-owner freelancer cannot touch the row; project not OPEN → validation page.
 
-## Task 3 — CSRF 500 → 403 (Medium)
+## Task 3 — CSRF 500 → 403 (Medium) — IMPLEMENTED 2026-11-29 (typed CsrfException → 403)
 
 **Root cause found:** `src/bootstrap.php:69–75` — `verify_csrf()` correctly sets `http_response_code(403)` **then throws** `RuntimeException`. The global handler `public/index.php:1166–1169` catches `Throwable` and **unconditionally calls `http_response_code(500)`**, overwriting the 403.
 
@@ -115,8 +115,8 @@ The curl harness used for v1 is reproducible from `design/AUDIT-REPORT-V1.md` §
 
 | Required evidence | Available now | Still missing / how to obtain |
 |---|---|---|
-| ER/EER diagram | Entities/relations fully defined in `db/src/01_tables.sql`; PRD §2 | **Diagram itself missing.** Draw in draw.io or MySQL Workbench (Database → Reverse Engineer from live DB gives a head start); add cardinality + participation |
-| Design assumptions | `PRD.md` §2 "Product scope and assumptions" | Transfer/expand into report §1; distinguish brief requirements vs assumptions |
+| ER/EER diagram | Entities/relations fully defined in `db/src/01_tables.sql`; `docs/TECHNICAL-DOCUMENTATION.md` §4 | **Diagram itself missing.** Draw in draw.io or MySQL Workbench (Database → Reverse Engineer from live DB gives a head start); add cardinality + participation |
+| Design assumptions | `docs/TECHNICAL-DOCUMENTATION.md` §4–5 (original PRD archived privately) | Transfer/expand into report §1; distinguish brief requirements vs assumptions |
 | Relational mapping | 01_tables.sql (PKs/FKs explicit) | **Write the step-by-step ER→table mapping** in report §1 |
 | Normalization to 3NF | Schema is 3NF (audit verified) | **Write the 1NF→2NF→3NF steps** with 2–3 worked examples (e.g. freelancer skills junction, payments decision fields) |
 | Data dictionary | `db/report_section_evidence.sql` (SHOW CREATE TABLE for every table) | **Format into dictionary tables** (field/type/constraint/description); run the file and screenshot |
@@ -143,7 +143,7 @@ Checked: tracked files (160), `.gitignore`, compose files, README, scripts, SQL 
 - `.env` ignored; `.env.example` contains only `change-local-*` placeholders — no real secrets tracked.
 - `backups/` (cookie jars, chrome profiles, SQL dump, `.bak`) fully gitignored — keep locally, never commit.
 - No temp test scripts in the repo (all harnesses live in OS temp).
-- `db/coursework.sql` is complete (22 tables, 2 triggers, 2 UDFs, 2 views, 4 procedures) and matches `db/src` via `scripts/build-sql.ps1`; fresh-volume init imports it + demo seed → clean install path documented in README and verified by the audit stack.
+- `db/coursework.sql` was complete at this date (22 tables, 2 triggers, 2 UDFs, 2 views, 4 procedures; the final schema after migrations 003–004 has 24 tables and 3 views) and matches `db/src` via `scripts/build-sql.ps1`; fresh-volume init imports it + demo seed → clean install path documented in README and verified by the audit stack.
 - `design/prototype/` and `evidence/` duplicate some assets — **keep**: the brief explicitly rewards visible development history ("show your working"). Do not delete.
 
 **Actions (your decision, nothing deleted automatically):**

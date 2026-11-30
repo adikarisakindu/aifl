@@ -164,10 +164,14 @@ Both now use the established `form.filter-bar` pattern, with mobile rules in
 
 ## 7. Live migration status
 
-Not applied. The live database still has no `conversations`/`messages` tables,
-so the app guard keeps `/messages` at 404. See
-`evidence/messaging/live-migration-runbook.md` for the prepared, unexecuted
-procedure.
+*Dated note: this section described the pre-deployment state. Migration 004 was
+subsequently applied on 2026-11-30 after a verified, restore-tested backup; the
+live database now has `conversations` and `messages`, the temporary schema guard
+was removed, and `/messages` is live for clients and freelancers. See §8 below and
+`evidence/messaging/live-migration-runbook.md` (now marked executed).*
+
+Not applied at the time of writing. The live database had no `conversations`/`messages` tables,
+so the app guard kept `/messages` at 404.
 
 ## 8. Live deployment (2026-11-30)
 

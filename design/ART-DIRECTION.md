@@ -1,7 +1,6 @@
 # AIFL — Art Direction: “Intelligence in Motion”
 
-Status: **prototype for approval**. This document describes the visual system implemented in
-`design/prototype/`. It is design guidance, not replacement code for the assessed application.
+Status: **design record (implemented)** — historical; current specification: `docs/TECHNICAL-DOCUMENTATION.md`. This document describes the visual system implemented in `design/prototype/`. It is design guidance, not replacement code for the assessed application.
 The guest homepage is now served by the PHP app at `/` (see `design/INTEGRATION-NOTES.md`); the
 authenticated pages remain unchanged.
 

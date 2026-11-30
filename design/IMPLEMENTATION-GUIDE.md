@@ -1,5 +1,7 @@
 # AIFL — Final Implementation Guide (approved decisions)
 
+> **Historical record (superseded):** this guide describes the migration-003 milestone and an earlier AI-usage phase. The changes were subsequently applied directly by AI tools under the module leader's special permission; the final system is specified in `docs/TECHNICAL-DOCUMENTATION.md` (24 tables / 3 views; the counts in this guide refer to the 003-era schema). Not the current specification.
+
 Date: 2026-11-28 · Supersedes guidance in AUDIT-REPORT-V1 / FINAL-READINESS · Evidence: `design/evidence/audit-v1/`
 **You type and own every code change below** (GenAI policy A7). Each block explains *why* so you can defend it in the presentation.
 Order of work: §1 → §2 → §3 (migration on audit DB first) → §4 → §5 regression → §6 evidence. Live DB is never reset; migration applies to live only after audit tests pass.
@@ -349,7 +351,7 @@ Only after R1–R22 pass: apply migration + code to live, re-run R3–R14 smoke 
 | Brief item | Source now | Action |
 |---|---|---|
 | ER/EER diagram | 01_tables.sql incl. payments dual FK | Draw (draw.io/Workbench); show exclusive arc Payment→{Assignment,GigOrder} |
-| Assumptions | PRD.md §2 | Expand into report §1 (simulated payments, single ledger, UTC) |
+| Assumptions | `docs/TECHNICAL-DOCUMENTATION.md` §4–5 | Expand into report §1 (simulated payments, single ledger, UTC) |
 | Relational mapping | 01_tables.sql | Write ER→table steps incl. gig_order_id |
 | 3NF steps | schema | Write 1NF→3NF with junction-table + payments examples |
 | Data dictionary | `db/report_section_evidence.sql` | Run + format; **update payments entry + new view** |
