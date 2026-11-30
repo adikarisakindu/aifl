@@ -1,8 +1,12 @@
 .env
 /vendor/
-/evidence/private/
 /backups/
 /.qoder/
-/.tmp-regression/
+/.tmp-*/
 *.log
-
+!evidence/messaging/regression-final-live.log
+!evidence/messaging/visual-qa-live-final.log
+!evidence/messaging/live/sql-evidence.log
+Thumbs.db
+desktop.ini
+.DS_Store

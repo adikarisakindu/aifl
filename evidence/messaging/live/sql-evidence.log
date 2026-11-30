@@ -1,0 +1,72 @@
+*************************** 1. row ***************************
+       Table: conversations
+Create Table: CREATE TABLE `conversations` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `client_id` bigint unsigned NOT NULL,
+  `freelancer_id` bigint unsigned NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_conversations_pair` (`client_id`,`freelancer_id`),
+  KEY `ix_conversations_freelancer` (`freelancer_id`,`updated_at`,`id`),
+  CONSTRAINT `fk_conversations_client` FOREIGN KEY (`client_id`) REFERENCES `client_profiles` (`user_id`),
+  CONSTRAINT `fk_conversations_freelancer` FOREIGN KEY (`freelancer_id`) REFERENCES `freelancer_profiles` (`user_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+*************************** 1. row ***************************
+       Table: messages
+Create Table: CREATE TABLE `messages` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `conversation_id` bigint unsigned NOT NULL,
+  `sender_id` bigint unsigned NOT NULL,
+  `body` varchar(2000) NOT NULL,
+  `read_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  KEY `ix_messages_conversation` (`conversation_id`,`id`),
+  KEY `ix_messages_unread` (`conversation_id`,`sender_id`,`read_at`),
+  KEY `fk_messages_sender` (`sender_id`),
+  CONSTRAINT `fk_messages_conversation` FOREIGN KEY (`conversation_id`) REFERENCES `conversations` (`id`),
+  CONSTRAINT `fk_messages_sender` FOREIGN KEY (`sender_id`) REFERENCES `users` (`id`),
+  CONSTRAINT `chk_messages_body` CHECK ((char_length(`body`) between 1 and 2000))
+) ENGINE=InnoDB AUTO_INCREMENT=66 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+TABLE_NAME	TABLE_ROWS
+ai_services	10
+ai_skills	10
+announcements	10
+assignments	11
+client_profiles	13
+conversations	11
+disputes	11
+freelancer_portfolio_items	10
+freelancer_profiles	10
+freelancer_services	16
+freelancer_skills	45
+gig_orders	13
+gig_packages	30
+gigs	12
+messages	43
+organizations	31
+payments	12
+project_requirements	48
+project_skills	11
+project_status_history	29
+projects	17
+proposals	17
+reviews	20
+users	27
+t	n
+users	28
+client_profiles	13
+freelancer_profiles	12
+projects	17
+proposals	17
+gigs	12
+gig_packages	32
+gig_orders	13
+assignments	12
+payments	12
+reviews	21
+disputes	12
+conversations	11
+messages	43
+announcements	10
