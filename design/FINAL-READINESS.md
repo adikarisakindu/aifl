@@ -2,7 +2,7 @@
 
 Date: 2026-11-28 · Builds on `design/AUDIT-REPORT-V1.md` · Evidence: `design/evidence/audit-v1/` (52 screenshots)
 Live app :8080 (`aifl`) · Isolated audit app :8081 (`aifl-audit`, DB `aifl_audit`). No live data was reset or deleted.
-Backend corrections below are **guidance for you to implement** (GenAI policy A7). Nothing in PHP/SQL was changed by this audit.
+Backend corrections below were **guidance for implementation** at the time of writing. Status update 2026-11-30: tasks 2–7 are implemented and verified (migration 003 live on 2026-11-29, management/messaging work on 2026-11-30; regression 139/139 on the audit stack). This document is retained as the historical plan.
 
 ---
 
@@ -21,7 +21,7 @@ Method: real headless-browser sessions for all four roles at **600, 768 and 1024
 
 **Remaining polish (Low, optional):** at ≤600px the admin confirm/reject buttons sit in the horizontally scrolled part of the table; consider stacking actions under each row on very narrow screens. Not required for submission.
 
-## Task 2 — Proposal withdraw → resubmit (High)
+## Task 2 — Proposal withdraw → resubmit (High) — IMPLEMENTED 2026-11-29 (index.php:735–737)
 
 **Root cause:** `public/index.php:576–581` only ever INSERTs. `uq_proposals_project_freelancer` (`db/src/01_tables.sql:169`) rejects the second row with error 1062, caught at :579 and shown as a 200 "Proposal already exists" page — even when the existing row is WITHDRAWN and the UI offers the form.
 
@@ -62,7 +62,7 @@ Why this satisfies every requirement:
 
 **Files:** `public/index.php` catch block only.
 
-## Task 4 — Gig payments: analysis & recommended design (no changes made)
+## Task 4 — Gig payments: analysis & recommended design — IMPLEMENTED 2026-11-29 as Option A (migration 003)
 
 **Why gigs are absent today:** `payments.assignment_project_id` is `NOT NULL` with FK → `assignments(project_id)` (01_tables.sql:204,217). A gig order has no assignment row, so no payment can reference it. Order `complete` (index.php:1021,1033) only updates `gig_orders`. `/my/payments`, `v_assignment_payment_summary` and manager reports read project payments only.
 
@@ -84,7 +84,7 @@ Why this satisfies every requirement:
 
 **Effort:** ~1 migration + 1 route + 1 view + procedure/report edits. If you prefer zero schema risk before the deadline, choose C and state the scope decision in report §4 — both are defensible; A is the stronger coursework answer.
 
-## Task 5 — Stored procedure integration review
+## Task 5 — Stored procedure integration review — RESOLVED 2026-11-29 (sp_payment_revenue_report called at index.php:1636)
 
 | Procedure | Current PHP equivalent | Recommendation |
 |-----------|------------------------|----------------|
@@ -95,7 +95,7 @@ Why this satisfies every requirement:
 
 **Mandatory vs optional:** the brief requires ≥2 stored procedures to *exist and be demonstrated* (you have 4, all execute). Calling them from PHP is **not** explicitly mandatory — one integration strengthens the "database integration" story without rewriting stable functionality.
 
-## Task 6 — Regression testing plan (run AFTER you implement Tasks 2–3, and 4 if approved)
+## Task 6 — Regression testing plan (executed 2026-11-30: 139/139 on pristine aifl_audit)
 
 Use the isolated stack only: `docker compose -p aifl-audit -f compose.audit.yaml up -d` (already running; DB `aifl_audit`). Never `down -v` the live `aifl` project.
 
@@ -160,9 +160,9 @@ Checked: tracked files (160), `.gitignore`, compose files, README, scripts, SQL 
 | 1 | Critical | Public repo + link in report | GitHub settings | Anonymous browser opens repo URL |
 | 2 | Critical | Report §1–4 (ERD, mapping, 3NF, dictionary, SQL screenshots, evaluation) | new report doc | All brief §1–4 bullets present with genuine screenshots |
 | 3 | Critical | Presentation recording + GenAI declaration | cloud drive + appendix | 15 min, faces visible, links in report |
-| 4 | High | Proposal resubmit fix | public/index.php ~562–583 | Task 2 regression list passes on :8081 |
-| 5 | Medium | CSRF catch-block fix | public/index.php ~1166–1169 | Invalid token → 403, no writes; real errors → 500 |
-| 6 | Medium | Integrate sp_payment_revenue_report into manager reports | public/index.php ~1121 | Page figures == CALL output |
-| 7 | Medium (optional) | Gig payments Option A | db/migrations/003…, index.php, 03_views.sql, 05_procedures.sql | Task 6 gig-payment tests pass; ERD/dictionary updated |
+| 4 | High | Proposal resubmit fix — **done** | public/index.php:735–737 | Task 2 regression list passes on :8081 |
+| 5 | Medium | CSRF catch-block fix — **done** | public/index.php ~1166–1169 | Invalid token → 403, no writes; real errors → 500 |
+| 6 | Medium | Integrate sp_payment_revenue_report into manager reports — **done** | public/index.php:1636 | Page figures == CALL output |
+| 7 | Medium (optional) | Gig payments Option A — **done** | db/migrations/003…, index.php, 03_views.sql, 05_procedures.sql | Task 6 gig-payment tests pass; ERD/dictionary updated |
 | 8 | Low | Incremental commits + README audit section | repo | git log shows iterations; fresh `docker compose up` works |
 | 9 | Low | Narrow-screen admin actions polish | public/assets/app.css | Actions reachable without horizontal scroll at 390px |

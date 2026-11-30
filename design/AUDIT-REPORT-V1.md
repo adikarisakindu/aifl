@@ -5,6 +5,14 @@ All record-changing tests ran on the isolated database only. The live database w
 
 Severity scale: **Critical** = blocks submission or breaks a core workflow · **High** = broken user-facing feature · **Medium** = wrong behaviour/gap with workaround · **Low** = cosmetic/polish.
 
+## Post-audit status (2026-11-30)
+
+This report is a dated snapshot (2026-11-28); the findings below are retained as history. Three items were resolved afterwards and are no longer limitations:
+
+- **5.1 gig revenue missing from ledger/reports — RESOLVED** by migration 003 (Option A): `payments` may target `gig_orders`, clients post and admins decide gig order payments, and gig revenue surfaces in `/my/payments` (gig order ledger from `v_gig_order_payment_summary`), admin payment operations, and manager reports (`sp_payment_revenue_report` joins `gig_orders`/`gigs`).
+- **5.2 stored procedures never called — RESOLVED**: `/reports` executes `CALL sp_payment_revenue_report(...)` ([public/index.php:1636](file:///C:/devs/AIFL/public/index.php#L1636)); regression R18 covers it. The other three procedures remain DB-layer helpers — the brief's "exist and be demonstrated" requirement is met.
+- **6.1 proposal withdraw → resubmit impossible — RESOLVED**: the submission handler now updates the `WITHDRAWN` row back to `SUBMITTED` instead of re-inserting ([public/index.php:735-737](file:///C:/devs/AIFL/public/index.php#L735-L737)), so `uq_proposals_project_freelancer` no longer blocks resubmission (regression R1–R3).
+
 ---
 
 ## 1. UI inconsistencies found
@@ -63,8 +71,8 @@ Cross-role workflow proven end-to-end on `aifl_audit` (project 19): create→pub
 **Partially implemented / gaps:**
 | # | Gap | Severity |
 |---|-----|----------|
-| 5.1 | Gig order revenue never enters the payments ledger: `complete` only updates `gig_orders` (index.php:1021,1033); `/my/payments` and manager reports sum project payments only | Medium |
-| 5.2 | All 4 stored procedures exist and execute, but PHP never `CALL`s any of them (reports use direct queries + `fn_platform_fee`) | Medium |
+| 5.1 | Gig order revenue never enters the payments ledger: `complete` only updates `gig_orders` (index.php:1021,1033); `/my/payments` and manager reports sum project payments only | Medium — **resolved 2026-11-30 (see Post-audit status)** |
+| 5.2 | All 4 stored procedures exist and execute, but PHP never `CALL`s any of them (reports use direct queries + `fn_platform_fee`) | Medium — **resolved 2026-11-30 (see Post-audit status)** |
 | 5.3 | Organizations managed only through client profile fields (index.php:322,367–376); no separate organization directory | Low (meets brief) |
 
 **Missing:** nothing mandatory for the brief's feature scope. **Broken:** see §6. **Unnecessary:** none found.
@@ -98,7 +106,7 @@ Problems: 6.2 (CSRF 500) above; no login rate limiting (Low — acceptable for a
 | ≥2 triggers | ✅ 2 (`trg_assignments_ai_project_state`, `trg_payments_bu_decision_guard`) — both fired correctly in tests |
 | ≥2 UDFs | ✅ 2 (`fn_platform_fee`, `fn_freelancer_rating`) — both used by PHP |
 | ≥2 views | ✅ 2 (`v_assignment_payment_summary`, `v_freelancer_project_summary`) — both used by PHP |
-| ≥2 stored procedures | ✅ 4 exist & execute (`sp_create_project`, `sp_accept_proposal`, `sp_decide_payment`, `sp_payment_revenue_report`) — ⚠️ none called from PHP (5.2) |
+| ≥2 stored procedures | ✅ 4 exist & execute (`sp_create_project`, `sp_accept_proposal`, `sp_decide_payment`, `sp_payment_revenue_report`) — ✅ `sp_payment_revenue_report` is called from `/reports` (5.2 resolved); the other three remain DB-layer helpers |
 | DB-backed reporting | ✅ manager/admin reports read views + UDF; figures match DB exactly |
 
 ## 9. Missing deliverables (submission blockers)
@@ -116,11 +124,11 @@ Deadline: **10/12/2026, 16:00 Sri Lanka time.** Marking: DB 30 / report 30 / UI 
 
 Already changed (CSS only, safe to keep): `public/assets/app.css`, `public/assets/marketing/site.css`. New test infra: `compose.audit.yaml`.
 
-For you to implement:
-1. `public/index.php` ~562–583 — proposal resubmit UPDATE path (6.1)
-2. `public/index.php` `verify_csrf()` — 403 instead of 500 (6.2)
-3. `public/index.php` ~1116–1128 (reports) — optionally `CALL sp_payment_revenue_report(...)` for the monthly payment table so a procedure is demonstrably used (5.2)
-4. Optional (5.1): decide whether gig completions should create ledger entries; if yes, that needs a schema discussion first (payments FK targets assignments) — recommend documenting gig revenue as out-of-ledger scope instead
+For you to implement (all code items 1–3 delivered by 2026-11-30; kept as the historical action list):
+1. `public/index.php` ~562–583 — proposal resubmit UPDATE path (6.1) — **done** (now index.php:735–737)
+2. `public/index.php` `verify_csrf()` — 403 instead of 500 (6.2) — **done**
+3. `public/index.php` ~1116–1128 (reports) — optionally `CALL sp_payment_revenue_report(...)` for the monthly payment table so a procedure is demonstrably used (5.2) — **done** (index.php:1636)
+4. Optional (5.1): gig order payments implemented via migration 003 (payments may target `gig_orders`); gig revenue now appears in the ledger and reports — **done**
 5. Report document + repo visibility (9.1–9.4)
 
 ## 11. Implementation order
