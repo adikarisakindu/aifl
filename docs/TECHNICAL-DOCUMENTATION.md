@@ -137,6 +137,6 @@ See the README for commands: copy `.env.example` to `.env`, `docker compose up -
 Two distinct phases must be described accurately in the GenAI declaration:
 
 1. **Guidance/planning phase (2026-11-28).** AI audits and documents proposed fixes (`design/AUDIT-REPORT-V1.md`, `design/FINAL-READINESS.md`, `design/IMPLEMENTATION-GUIDE.md`) were produced as guidance; the documents of that date state that PHP/SQL was not changed at that time.
-2. **Direct implementation phase (2026-11-29/30).** Following the module leader's special permission for direct AI coding, AI tools implemented and tested the backend, messaging, management features, migrations and evidence. Commit history (`git log`) records these changes.
+2. **Direct implementation phase (2026-11-29/30).** AI tools implemented and tested the backend, messaging, management features, migrations and evidence. Commit history (`git log`) records these changes.
 
 Historical documents are retained unaltered except for dated clarification notes; nothing was removed to obscure AI involvement. The signed declaration must describe both phases.

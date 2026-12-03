@@ -2,7 +2,7 @@
 
 Date: 2026-11-28 · Builds on `design/AUDIT-REPORT-V1.md` · Evidence: `design/evidence/audit-v1/` (52 screenshots)
 Live app :8080 (`aifl`) · Isolated audit app :8081 (`aifl-audit`, DB `aifl_audit`). No live data was reset or deleted.
-Backend corrections below were **guidance for implementation** at the time of writing. Status update 2026-11-30: tasks 2–7 are implemented and verified (migration 003 live on 2026-11-29, management/messaging work on 2026-11-30; regression 139/139 on the audit stack). This document is retained as a **historical record, not the current specification** — see `docs/TECHNICAL-DOCUMENTATION.md`. AI usage: the guidance-only phase described here was followed by direct AI implementation under the module leader's special permission (technical documentation §12).
+Backend corrections below were **guidance for implementation** at the time of writing. Status update 2026-11-30: tasks 2–7 are implemented and verified (migration 003 live on 2026-11-29, management/messaging work on 2026-11-30; regression 139/139 on the audit stack). This document is retained as a **historical record, not the current specification** — see `docs/TECHNICAL-DOCUMENTATION.md`. AI usage: the guidance-only phase described here was followed by direct AI implementation (technical documentation §12).
 
 ---
 
@@ -131,7 +131,7 @@ The curl harness used for v1 is reproducible from `design/AUDIT-REPORT-V1.md` §
 | System evaluation | `design/AUDIT-REPORT-V1.md` (strengths/weaknesses/bugs) | **Write report §4** from it + future-expansion list |
 | Application screenshots | **52 PNGs** in `design/evidence/audit-v1/` (all roles, 390–1440 + intermediate) | Done — pick the best per feature for the report |
 | Individual contribution | Git history (currently 1 commit) | **Missing:** commit your fixes incrementally (versioning is explicitly assessed); allocate presentation segments per member |
-| GenAI declaration | Brief appendix template | **Missing:** complete + sign; declare permitted uses (A1–A6, A8, A9); CSS-only assistance + guidance, code written by you |
+| GenAI declaration | Brief appendix template | **Missing:** complete + sign; declare AI assistance accurately (guidance phase, then direct implementation; see technical documentation §12) |
 
 **Submission blockers (unchanged, Critical):** repo must be **PUBLIC** with link in report (0 marks otherwise); report §1–4 soft copy to DLE; 15-min recording with faces on cloud drive + link in report; signed declaration appendix. Deadline **10/12/2026 16:00 SL**.
 

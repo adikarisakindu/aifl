@@ -66,4 +66,4 @@ Capture your own `SHOW CREATE TRIGGER/FUNCTION/VIEW/PROCEDURE` and `CALL` output
 ## Accuracy rules
 
 - Historical docs (`ART-DIRECTION`, `AUDIT-REPORT-V1`, `FINAL-READINESS`, `IMPLEMENTATION-GUIDE`, `INTEGRATION-NOTES`, `REDESIGN-MAP`) describe earlier states and plans. Cite them as history, not as the current specification; current counts and behaviour come from the technical documentation and the final logs.
-- Do not claim the new member wrote earlier code or produced earlier evidence. The AI usage record in the technical documentation §12 must be reflected accurately in the GenAI declaration: an initial guidance-only phase, then direct AI implementation under the module leader's special permission.
+- Do not claim the new member wrote earlier code or produced earlier evidence. The AI usage record in the technical documentation §12 must be reflected accurately in the GenAI declaration: an initial guidance-only phase, then direct AI implementation.

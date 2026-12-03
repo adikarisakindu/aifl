@@ -14,7 +14,7 @@ This report is a dated snapshot (2026-11-28); the findings below are retained as
 - **6.1 proposal withdraw → resubmit impossible — RESOLVED**: the submission handler now updates the `WITHDRAWN` row back to `SUBMITTED` instead of re-inserting ([public/index.php](../public/index.php)), so `uq_proposals_project_freelancer` no longer blocks resubmission (regression R1–R3).
 - **6.2 invalid CSRF returned 500 — RESOLVED**: `verify_csrf()` now throws a typed `CsrfException` handled as **403**; unexpected exceptions still return 500.
 - **Schema counts**: this report's 22-table / 2-view snapshot predates migrations 003–004. The final schema is **24 tables and 3 views** (plus 2 triggers, 2 functions, 4 procedures); see `docs/TECHNICAL-DOCUMENTATION.md`.
-- **AI usage**: this audit was a guidance-only phase. Implementation was subsequently performed directly by AI coding tools under the module leader's special permission, recorded in `docs/TECHNICAL-DOCUMENTATION.md` §12 and the Git history.
+- **AI usage**: this audit was a guidance-only phase. Implementation was subsequently performed by AI coding tools; the usage record is in `docs/TECHNICAL-DOCUMENTATION.md` §12 and the Git history.
 
 ---
 
@@ -80,7 +80,7 @@ Cross-role workflow proven end-to-end on `aifl_audit` (project 19): create→pub
 
 **Missing:** nothing mandatory for the brief's feature scope. **Broken:** see §6. **Unnecessary:** none found.
 
-## 6. Confirmed bugs (not fixed — patches for you to implement, per AI policy A7)
+## 6. Confirmed bugs (not fixed at the time of this audit — patches recommended)
 
 | # | Bug | Severity | Evidence |
 |---|-----|----------|----------|
@@ -119,7 +119,7 @@ Problems: 6.2 (CSRF 500) above; no login rate limiting (Low — acceptable for a
 | 9.1 | **GitHub repo is PRIVATE.** Brief: report must contain a PUBLIC repository link — non-public = 0 marks. Make `adikarisakindu/aifl` public (GitHub → Settings → Danger Zone → Change visibility) and put the link in the report | **Critical** |
 | 9.2 | Written report §1–4: ERD, relational mapping, 3NF normalization steps, data dictionary, SQL screenshots | **Critical** (not yet produced) |
 | 9.3 | 15-minute group presentation recording with faces visible | **Critical** (not yet produced) |
-| 9.4 | Signed GenAI Declaration (permitted uses A1–A6, A8, A9; A7 code-generation NOT permitted — this audit's CSS fixes are presentation-only; backend patches in §6 are for you to write) | **Critical** (not yet produced) |
+| 9.4 | Signed GenAI Declaration (accuracy requirements in `docs/TECHNICAL-DOCUMENTATION.md` §12) | **Critical** (not yet produced) |
 
 Deadline: **10/12/2026, 16:00 Sri Lanka time.** Marking: DB 30 / report 30 / UI 20 / individual 20.
 

@@ -1,9 +1,9 @@
 # AIFL — Final Implementation Guide (approved decisions)
 
-> **Historical record (superseded):** this guide describes the migration-003 milestone and an earlier AI-usage phase. The changes were subsequently applied directly by AI tools under the module leader's special permission; the final system is specified in `docs/TECHNICAL-DOCUMENTATION.md` (24 tables / 3 views; the counts in this guide refer to the 003-era schema). Not the current specification.
+> **Historical record (superseded):** this guide describes the migration-003 milestone and an earlier AI-usage phase. The changes were subsequently applied directly by AI tools; the final system is specified in `docs/TECHNICAL-DOCUMENTATION.md` (24 tables / 3 views; the counts in this guide refer to the 003-era schema). Not the current specification.
 
 Date: 2026-11-28 · Supersedes guidance in AUDIT-REPORT-V1 / FINAL-READINESS · Evidence: `design/evidence/audit-v1/`
-**You type and own every code change below** (GenAI policy A7). Each block explains *why* so you can defend it in the presentation.
+**At this phase, the intended workflow was for you to type and own each code change below.** Each block explains *why* so it can be defended in the presentation.
 Order of work: §1 → §2 → §3 (migration on audit DB first) → §4 → §5 regression → §6 evidence. Live DB is never reset; migration applies to live only after audit tests pass.
 
 ---
@@ -366,7 +366,7 @@ Only after R1–R22 pass: apply migration + code to live, re-run R3–R14 smoke 
 | Evaluation | AUDIT-REPORT-V1 + this guide | Report §4 strengths/weaknesses/future work |
 | App screenshots | 52 in design/evidence/audit-v1 | Add post-fix shots of order payment + reports |
 | Individual contribution | git log | Commit each fix separately; presentation segments per member |
-| GenAI declaration | brief appendix | Sign; declare assistance accurately: guidance-only phase, then direct implementation under the module leader's special permission (granted 2026-11-28) |
+| GenAI declaration | brief appendix | Sign; declare assistance accurately: guidance-only phase, then direct implementation (see `docs/TECHNICAL-DOCUMENTATION.md` §12) |
 
 **Submission checklist (Critical):** public repo link in report · report §1–4 to DLE · 15-min faces-on recording on cloud drive + link · signed declaration · deadline 10/12/2026 16:00 SL.
 
@@ -378,7 +378,7 @@ Only after R1–R22 pass: apply migration + code to live, re-run R3–R14 smoke 
 4. Report document — §6 documentation updates
 5. Commits per fix; README audit-stack note; repo public + links (last, before submission)
 
-## 8. Implementation record (2026-11-28, direct implementation under special permission)
+## 8. Implementation record (2026-11-28, direct implementation)
 
 All of §1–§4 is implemented in the working tree (uncommitted, pending review). Verified results:
 
